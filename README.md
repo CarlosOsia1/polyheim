@@ -29,7 +29,8 @@ números de balance).
 |---|---|---|
 | [00 Filosofía](docs/00-filosofia.md) | Pilares y reglas de diseño | ✍ Base escrita |
 | [01 Visión general](docs/01-vision-general.md) | Qué es el juego | ✍ Base escrita |
-| [02 Mundo y pisos](docs/02-mundo-y-pisos.md) | Pisos, zonas, portales | 🟡 Esqueleto |
+| [02 Mundo y pisos](docs/02-mundo-y-pisos.md) | Estructura macro: 4 escalones, anillos, portales (D44–D51) | ✍ Estructura decidida |
+| [🗺 Piso 1 «Reino Verde»](docs/mundo/piso-01-reino-verde.md) | **Primer layout completo** (Albor, la Senda, el Cubil, el portal) | ✅ Aprobado por Carlos |
 | [03 Generación procedural](docs/03-generacion-procedural.md) | Semillas, terreno, 2 capas | 🟡 Esqueleto |
 | [04 Biomas, clima y atmósfera](docs/04-biomas-clima-atmosfera.md) | Biomas, estaciones, día/noche | 🟡 Esqueleto |
 | [05 Combate](docs/05-combate.md) | Núcleo de combate + **números base v0.4** (fórmula, estamina, parry, bestiario) | ✍ Base numérica aprobada |
@@ -42,8 +43,9 @@ números de balance).
 | [🐉 Lanza «Asta del Dragón»](docs/armas/lanza.md) | Sexta ficha: el pasillo de los 3,8 m (Ráfaga del Dragón, Voltereta, la Cosecha) — ★2 | ✅ Aprobada por Carlos |
 | [07 Maestría](docs/07-maestria.md) | Maestría por arma, pruebas | 🟡 Esqueleto |
 | [08 Enemigos e IA](docs/08-enemigos-e-ia.md) | Bestiario, comportamiento | 🟡 Esqueleto |
-| [09 Jefes](docs/09-jefes.md) | Jefes de piso, instanciado Destiny | 🟡 Esqueleto |
-| [10 Progresión](docs/10-progresion.md) | Nivel de personaje vs maestría | 🟡 Esqueleto |
+| [09 Jefes](docs/09-jefes.md) | Estructura de jefes + plantilla de ficha (D38–D40, D43) | ✍ Estructura decidida |
+| [🐺 Jefe P1 «Colmillo Viejo»](docs/jefes/piso-01-alfa.md) | **Primera ficha de jefe completa** (3 fases, el Cubil, Reanimación) — la plantilla | ✅ Aprobada por Carlos |
+| [10 Progresión](docs/10-progresion.md) | **Filosofía de progresión: la moneda única** (D54–D58, P-P1 saldada) | ✅ Aprobada «por ahora» |
 | [11 Parties e instancias](docs/11-parties-e-instancias.md) | Grupos, instancias privadas | 🟡 Esqueleto |
 | [12 Economía y comercio](docs/12-economia-y-comercio.md) | Dinero, mercado, comercio | 🟡 Esqueleto |
 | [13 Parcelas y construcción](docs/13-parcelas-y-construccion.md) | Terrenos, construcción paramétrica | 🟡 Esqueleto |
@@ -58,30 +60,42 @@ números de balance).
 | [22 Arquitectura técnica](docs/22-arquitectura-tecnica.md) | TDD — stack, red, servidor | 🟡 Esqueleto |
 | [23 Seguridad y anticheat](docs/23-seguridad-anticheat.md) | Server-authoritative, abuso | 🟡 Esqueleto |
 | [24 Roadmap y alcance](docs/24-roadmap-y-alcance.md) | Hitos, orden de construcción | 🟡 Esqueleto |
+| [⛔ 25 Guía de misterio INTERNA](docs/25-guia-misterio-interna.md) | A15: las 3 verdades, glifos, reglas de siembra — **jamás se cuenta** | ✅ Aprobada por Carlos |
 | [Registro de decisiones](docs/registro-decisiones.md) | TODO lo decidido, con estado | ✍ Vivo |
 | [Preguntas abiertas](docs/preguntas-abiertas.md) | TODO lo pendiente de decidir | ✍ Vivo |
 
 ## Siguiente paso (al abrir la próxima sesión)
 
-**✅ HITO CUMPLIDO (2026-07-09): el ROSTER V1 está 100 % diseñado y aprobado** — las 6
-fichas (`docs/armas/`: arco, espada, hacha, bastón, shurikens, lanza) + los números
-base del combate (`docs/05-combate.md` v0.4). Primer commit hecho con permiso de
-Carlos.
+**✅ DOBLE HITO S2 (2026-07-09): el JEFE «COLMILLO VIEJO» y el LAYOUT DEL PISO 1
+están APROBADOS** — la vertical slice (A11) ya tiene su mundo Y su jefe en papel:
+- `docs/jefes/piso-01-alfa.md` (D42 ✅) + estructura de jefes (D38 sub-mundo
+  instanciado · D39 wipe «solo el viaje», T7 ✅ · D40 Reanimación · D43 sin antesala).
+- `docs/mundo/piso-01-reino-verde.md` (D52 ✅) + estructura de pisos (D44 20 km² ·
+  D45 anillos, P-M7 ✅ · D46 nado, P-M4 ✅ · D47 una-altura/cuevas, P-M5 ✅ · D48
+  asentamientos · D49 borde niebla · D50 4 escalones · D51 portal gratis).
+- La carpeta ya se renombró a `polyheim` ✅.
+
+**La guía de misterio también quedó APROBADA en S2** (D53 ✅, doc 25 ⛔ interna):
+las 3 verdades (el Jardín/los Restos/el Brote), 16 glifos en 5 familias, los 3 NPCs
+teóricos del P1 — TRIPLE hito de sesión (jefe + layout + misterio).
+
+**Y la filosofía de progresión quedó APROBADA «por ahora»** (D54–D58 ✅): la regla
+de la moneda única, T8 resuelta, cap ligado al piso techo, arma inicial libre + 2.ª
+por prueba M10, sin catch-up. **P-P1 🔴 (la última deuda roja) está SALDADA** —
+CUÁDRUPLE hito de sesión: jefe + layout + misterio + progresión.
 
 **Candidatos para la próxima sesión (en orden recomendado):**
-1. **09-Jefes: el JEFE DEL PISO 1 completo** — con los números v0.4 y el bestiario ya
-   se puede diseñar de verdad (vida 7 100–26 270 por tamaño de party, fases, patrones
-   parreables 0,4 s, telegraphs 0,5–1,2 s, arena, loot del primer kill B17).
-2. **02-Mundo: layout del Piso 1** (Reino Verde: pueblo, anillos de nivel 1–10,
-   zonas peligrosas, la mazmorra del jefe, hitos de la Capa 2).
-3. **La guía interna de misterio** (A15) — necesaria antes de diseñar ruinas/POIs.
-4. Deudas menores: filosofía de progresión global (P-P1), curva de XP de maestría
-   (07), tensiones vivas T3/T7/T8, verificación externa ligera de shurikens/lanza
-   (con contexto RESUMIDO — el corpus completo ahoga a un solo agente, lección
-   aprendida).
+1. **07-Maestría**: la curva completa nivel a nivel (1–50, «nada >2 niveles sin
+   desbloqueo jugable»), el formato de las pruebas (P-P7) y la prueba M10 de
+   graduación (D56) — hereda todas las reglas ya aprobadas.
+2. **08-Enemigos**: bestiario completo del P1 (arquetipos, la Loba Blanca, mobs
+   nocturnos B16, spawning/respawn por presión — el layout ya lo pide).
+3. **POIs menores del P1** (~8–10, etiquetados en la guía de misterio §6) — o el
+   detalle de Albor (distritos, parcelas, NPCs P-M9).
+4. Deudas menores: tensión T3 (sostenibilidad B2P → doc 12), verificación externa
+   ligera de shurikens/lanza (con contexto RESUMIDO).
 
-Deuda visible: **renombrar la carpeta a `polyheim`** (ahora es el momento ideal, entre
-sesiones) y el `git push` (lo hace Carlos).
+Deuda visible: el `git commit`/`push` de S2 (lo hace Carlos).
 
 ## Referencias
 

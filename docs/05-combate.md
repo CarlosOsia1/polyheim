@@ -24,7 +24,11 @@ estados alterados, feel (hitstop, stagger), y las reglas universales que toda ar
 - **Ritmo «ágil con peso»** (D18): mob ~5–10 s, élite 30–60 s, 3–4 golpes te matan.
 - **Nivel vs habilidad** (E7): la habilidad compensa ~10–15 niveles.
 - **Curación** (D19): pociones con cooldown individual. **Muerte** (D16): respawn en
-  pueblo + costo moderado (números → economía/progresión); wipe de jefe = expulsión.
+  pueblo + costo moderado (números → economía/progresión); wipe de jefe = expulsión
+  al umbral SIN costo D16 (D39); muerte parcial en party DENTRO de instancias de
+  jefe → **Reanimación** (D40 ✅: canal 5 s, 40 % vida, 1/jugador, espectador —
+  detalle en `09-jefes.md` y la ficha de Colmillo Viejo §3.3). **En mundo abierto
+  NO hay derribado**: toda muerte es D16 directa, en party o solo.
 - Sin sinergias mecánicas entre las 2 armas en v1 (D9). Sin cargas/colores (D17).
 
 ## ⚠️ Pendientes de ratificación de Carlos
@@ -172,7 +176,8 @@ ganados < 40 m de leash ✓.
 - **TTK jefe solo:** mit. 44,4 % → 33,8 × 0,7 = 23,7 → **300 s = 5 min** — rito de
   paso. *(TTK sin ulti; con ella −6–8 %.)*
 - **Golpes que te matan:** normal → el 4.º ✓ (sin equipo: el 3.º) · élite → el 3.º ✓ ·
-  jefe: básico el 3.º; pesado 364 = 76 % de tu vida ✓.
+  jefe: básico el 3.º; pesado **370 = 77 %** de tu vida ✓ *(re-derivado en S2 con la
+  fórmula exacta: 420×0,881; antes decía 364)*.
 - **Escalado jefe 1–4 (B14):** vida ×(1+0,9·(j−1)) → 7 100/13 490/19 880/26 270 · daño
   ×(1+0,05·(j−1)) → sigue el 3.er golpe a 4 ✓; per cápita 6 570 < 7 100 ⇒ agrupar es
   eficiente (B13/B17).

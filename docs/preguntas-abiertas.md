@@ -9,8 +9,10 @@
 - ~~✅ **P-I1. Nombre** — RESUELTA (provisional): **Polyheim Online** (→ A8).~~
 - ~~✅ **P-I2. Marca** — RESUELTA: marca propia del juego; hereda el lenguaje visual del
   mundo 3D, no el branding OSIA (→ A12).~~
-- ~~✅ **P-I3. Narrativa** — RESUELTA: lore ambiental ligero con mito fundacional
-  (→ A13).~~ Queda: **escribir el mito fundacional** (~1 página) — tarea de diseño 🔴
+- ~~✅ **P-I3. Narrativa** — RESUELTA: lore ambiental ligero (→ A13), refinada a
+  MISTERIO TOTAL (→ A15). El «mito fundacional» quedó reemplazado por la **guía
+  interna de misterio** (`docs/25-guia-misterio-interna.md`, D53): 3 verdades en
+  competencia, glifos, teorías folclóricas — 🟡 contenido en revisión de Carlos.~~
 - 🟠 **P-I4. Público objetivo y rating.**
 - ~~✅ **P-I5. Modelo de negocio** — RESUELTA: pago único (B2P), cero pay-to-win;
   cosméticos opcionales podrían llegar después (→ A10). Ojo a la tensión T3
@@ -37,14 +39,16 @@
   números del costo (oro/¿XP parcial?).~~
 - ~~✅ **P-M3. Viaje rápido** — RESUELTA: waypoints entre pueblos descubiertos, pagando
   oro; primera vez a pie; monturas post-v1 (→ B15).~~
-- 🟠 **P-M4. Agua: ¿se nada? ¿hay contenido subacuático?**
-- 🟠 **P-M5. ¿Cuevas/subsuelo real** (el prototipo es 2.5D — altura por (x,z), sin
-  túneles). Decisión con gran impacto técnico.
+- ~~✅ **P-M4. Agua** — RESUELTA: nado superficial sin buceo en v1; lento, sin
+  atacar, drena estamina; subacuático post-v1 (→ D46).~~
+- ~~✅ **P-M5. Cuevas/subsuelo** — RESUELTA para v1: terreno una-altura + cuevas
+  falsas por stamps; el subsuelo REAL se investiga en serio para P2+ aunque tome
+  meses (→ D47). Queda viva como línea de investigación técnica (→ doc 22).~~
 - ~~✅ **P-M6. Noche** — RESUELTA COMPLETA: noche más peligrosa y jugosa (→ B16);
   ciclo de ~40–45 min con noche de ~12–15 (→ C6).~~
-- 🟠 **P-M7. Aclarar «el bioma define los niveles del personaje» [F]:** ¿se refiere a
-  nivel de zona/monstruos por bioma? ¿Zonas de nivel dentro de cada piso (anillos de
-  dificultad)?
+- ~~✅ **P-M7. «El bioma define los niveles»** — RESUELTA: anillos de nivel SUAVES
+  por distancia a la ciudad, deformados por el terreno; era nivel de zona/mobs
+  (→ D45).~~
 - 🟢 **P-M8. ¿Eventos de mundo?** (invasiones, clima extremo, jefes de campo).
 - 🟠 **P-M9. NPCs:** aparecen en la lista de sistemas de [F] pero no tienen diseño ni
   hogar: ¿vendedores, maestros de arma (pruebas de maestría), banco, tablón de misiones?
@@ -77,9 +81,12 @@
 
 ## Progresión y economía
 
-- 🔴 **P-P1. Filosofía de progresión global** (E6): mapa de sistemas, propósito de cada
-  uno, ritmo de desbloqueo para no abrumar.
-- 🟠 **P-P2. Nivel máximo de personaje** y curva de XP; ¿el nivel escala por piso?
+- ~~✅ **P-P1. Filosofía de progresión global** — RESUELTA, aprobada «por ahora»
+  (→ D58 ✅, `docs/10-progresion.md`): regla de la moneda única + mapa de monedas +
+  ritmo «nunca dos barras nuevas a la vez». T8 resuelta de paso (→ D54).~~
+- 🟠 **P-P2. Curva de XP fina** — el cap ya está (→ D55: ligado al piso techo, v1 =
+  20); quedan los números (XP por nivel, tiempo-a-cap objetivo ~25–35 h 🟡, XP por
+  fuente) — con playtest.
 - ~~✅ **P-P3. Equipo** — RESUELTA: equipo ligero, 3–4 slots, stats simples, sin
   sets/gemas/sub-stats (→ E8).~~ Queda: ¿rarezas? — definir con el doc 17.
 - 🟠 **P-P4. Loot:** tablas por enemigo, rarezas, ¿drops únicos por jefe/piso?
@@ -105,5 +112,13 @@
   (→ B14).~~
 - ~~✅ **P-J2. Lockout** — RESUELTA: farmeable sin lockout, botín premium la 1ª vez
   (→ B17).~~
-- 🟢 **P-J3. ¿Mazmorras intermedias también instanciadas o compartidas?** (En [F] las
-  zonas peligrosas parecen compartidas y solo el jefe instancia — confirmar.)
+- ~~✅ **P-J3. ¿Mazmorras intermedias instanciadas o compartidas?** — RESUELTA
+  (corregida por Carlos en S2): el mundo abierto es global; el SUB-MUNDO del jefe
+  (sala + mazmorra previa + súbditos) se instancia completo tras el umbral (→ D38).~~
+- ~~✅ **P-J4. Reanimación** — RESUELTA COMPLETA (→ D40 ✅): SOLO instancias de jefe,
+  canal 5,0 s, 40 % vida, derribado 30 s, 1 por jugador, espectador tras el 2.º
+  derribo; en mundo abierto toda muerte es D16 directa.~~
+- ~~✅ **P-J6. Antesala del jefe P1** — RESUELTA (→ D43): sin antesala instanciada,
+  umbral directo al Cubil.~~
+- 🟢 **P-J5. Números de loot del jefe** (oro primer kill/repetición, tabla de
+  materiales) — esperan los docs 12/17.

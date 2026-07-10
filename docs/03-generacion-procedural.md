@@ -27,7 +27,11 @@ ríos/lagos/cuevas, y cómo conviven la capa procedural con el contenido diseña
 - [ ] Máscara circular del piso (falloff radial hacia el borde — el prototipo ya tiene
       el patrón inverso en el «claro origen»)
 - [ ] Hidrología: ríos, lagos, cascadas (el plan S4.3 de OSIA es el punto de partida)
-- [ ] ¿Cuevas/subsuelo real o mundo 2.5D como el prototipo? (P-M5 🟠 — impacto enorme)
+- [x] ~~¿Cuevas/subsuelo real o mundo una-altura?~~ **RESUELTO para v1 (D47):**
+      terreno una-altura (el prototipo se reusa tal cual) + cuevas falsas por stamps
+      de Capa 2. **Subsuelo REAL = línea de investigación seria para P2+** (meses
+      asumidos — Carlos): evaluar vóxeles locales / mallas cavadas / capas de
+      heightmap → detalle técnico al doc 22
 - [ ] Pipeline de la Capa 2: formato de «stamps» diseñados a mano sobre el procedural
       (aplanar terreno bajo ciudades, conectar caminos, reservar zonas)
 - [ ] Semillas: ¿una global + derivadas por piso, o una por piso?

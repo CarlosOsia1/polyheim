@@ -6,6 +6,12 @@
 La maestría por arma: cómo sube, qué desbloquea, y las pruebas de dominio.
 
 ## Decidido hasta ahora
+- **La maestría SOLO DESBLOQUEA — cero stats pasivos (D54 ✅, resuelve T8):** paga
+  en capacidad (kit) y expresión (cosméticos/títulos 🟡), jamás en números. Regla
+  para la curva: ningún tramo pasa >2 niveles sin desbloquear algo JUGABLE (doc 10 §6).
+- **La prueba de maestría 10 es la «graduación»** que habilita comprar la segunda
+  arma barata (D56 ✅) — el primer examen del juego: evalúa comprensión, no
+  perfección (formato → P-P7).
 - **Eje independiente del nivel de personaje** (E1/E2): nivel alto ≠ experto con un arma
   nueva; la maestría de cada arma empieza en cero.
 - Las habilidades del arma **se desbloquean dominándola**, no por nivel (E3): empiezas
