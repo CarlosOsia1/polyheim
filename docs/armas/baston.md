@@ -144,7 +144,8 @@ recovery 0.
 | M38 | Ultimate **Ira del Trueno** |
 | **M50** | **PRUEBA DE LA TORMENTA** → técnica maestra **«Tormenta Perpetua»**: los Conductores duran 6 s y la cadena de A1 salta a 3 — perdón de secuencia, no techo + cosmético (anillo orbitado por chispas) |
 
-- **Los niveles sin hito no otorgan nada.** Fallar una prueba = reintento con CD 5 min.
+- **Los niveles sin hito DE ARMA no otorgan nada** (hitos universales M10/M34/M42/M46
+  → doc 07, D59/D61). Fallar una prueba = reintento con CD 5 min.
 - **Prueba M30 «del Circuito»** — desempeño de 90 s (oleadas continuas, NO se agotan):
   **≥ 10 detonaciones de Conducción** · **≥ 4 enemigos aturdidos con el Orbe** ·
   ≤ 3 golpes recibidos.

@@ -31,6 +31,7 @@ números de balance).
 | [01 Visión general](docs/01-vision-general.md) | Qué es el juego | ✍ Base escrita |
 | [02 Mundo y pisos](docs/02-mundo-y-pisos.md) | Estructura macro: 4 escalones, anillos, portales (D44–D51) | ✍ Estructura decidida |
 | [🗺 Piso 1 «Reino Verde»](docs/mundo/piso-01-reino-verde.md) | **Primer layout completo** (Albor, la Senda, el Cubil, el portal) | ✅ Aprobado por Carlos |
+| [🏘 P1 Asentamientos y POIs](docs/mundo/piso-01-asentamientos-y-pois.md) | Albor por dentro, 17 NPCs canónicos, ~330 parcelas, 9 POIs menores (D67–D69) | ✅ Aprobado por Carlos |
 | [03 Generación procedural](docs/03-generacion-procedural.md) | Semillas, terreno, 2 capas | 🟡 Esqueleto |
 | [04 Biomas, clima y atmósfera](docs/04-biomas-clima-atmosfera.md) | Biomas, estaciones, día/noche | 🟡 Esqueleto |
 | [05 Combate](docs/05-combate.md) | Núcleo de combate + **números base v0.4** (fórmula, estamina, parry, bestiario) | ✍ Base numérica aprobada |
@@ -41,19 +42,19 @@ números de balance).
 | [⚡ Bastón «Tempestario»](docs/armas/baston.md) | Cuarta ficha: marcar→detonar (Conducción, Orbe, Ira del Trueno) — dificultad ★4 | ✅ Aprobada por Carlos |
 | [🌀 Shurikens «Corona de Acero»](docs/armas/shurikens.md) | Quinta ficha: erosión (Fisura, Corona Danzante, Corte Final) — híbrido ★3 | ✅ Aprobada por Carlos |
 | [🐉 Lanza «Asta del Dragón»](docs/armas/lanza.md) | Sexta ficha: el pasillo de los 3,8 m (Ráfaga del Dragón, Voltereta, la Cosecha) — ★2 | ✅ Aprobada por Carlos |
-| [07 Maestría](docs/07-maestria.md) | Maestría por arma, pruebas | 🟡 Esqueleto |
-| [08 Enemigos e IA](docs/08-enemigos-e-ia.md) | Bestiario, comportamiento | 🟡 Esqueleto |
+| [07 Maestría](docs/07-maestria.md) | **Capa universal de maestría**: cadencia por tiempo, XP por kill, pruebas M10/M30/M50, expresión (D59–D62) | ✍ Base aprobada S3 |
+| [08 Enemigos e IA](docs/08-enemigos-e-ia.md) | **Bestiario P1 completo** (13 especies + la Loba Blanca), arquetipos, los Susurros, IA, spawning (D63–D66) | ✍ Base aprobada S3 |
 | [09 Jefes](docs/09-jefes.md) | Estructura de jefes + plantilla de ficha (D38–D40, D43) | ✍ Estructura decidida |
 | [🐺 Jefe P1 «Colmillo Viejo»](docs/jefes/piso-01-alfa.md) | **Primera ficha de jefe completa** (3 fases, el Cubil, Reanimación) — la plantilla | ✅ Aprobada por Carlos |
 | [10 Progresión](docs/10-progresion.md) | **Filosofía de progresión: la moneda única** (D54–D58, P-P1 saldada) | ✅ Aprobada «por ahora» |
-| [11 Parties e instancias](docs/11-parties-e-instancias.md) | Grupos, instancias privadas | 🟡 Esqueleto |
-| [12 Economía y comercio](docs/12-economia-y-comercio.md) | Dinero, mercado, comercio | 🟡 Esqueleto |
-| [13 Parcelas y construcción](docs/13-parcelas-y-construccion.md) | Terrenos, construcción paramétrica | 🟡 Esqueleto |
+| [11 Parties e instancias](docs/11-parties-e-instancias.md) | Formación social, loot personal, puerta abierta al intento (D70–D73) | ✍ Base aprobada S3 |
+| [12 Economía y comercio](docs/12-economia-y-comercio.md) | Oro único, fuentes/sumideros, mercado por piso, mantenimiento de parcelas, T3 (D74–D77) | ✍ Base aprobada S3 |
+| [13 Parcelas y construcción](docs/13-parcelas-y-construccion.md) | **v2 REBUILD desde 0**: dos capas (modular sockets + libre), sets por reino, materiales+oro, anti-lag/anti-obsceno re-montados (D83–D86) | ✍ v2 aprobada S3 |
 | [14 Gremios](docs/14-gremios.md) | Gremios | 🟡 Esqueleto |
 | [15 Social, chat y voz](docs/15-social-chat-voz.md) | Chat por piso, voz, privados | 🟡 Esqueleto |
 | [16 PvP y duelos](docs/16-pvp-duelos.md) | Duelos consentidos | 🟡 Esqueleto |
-| [17 Inventario, objetos y loot](docs/17-inventario-objetos-loot.md) | Items, drops, equipo | 🟡 Esqueleto |
-| [18 Crafting](docs/18-crafting.md) | Crafteo | 🟡 Esqueleto |
+| [17 Inventario, objetos y loot](docs/17-inventario-objetos-loot.md) | Rarezas suaves, «las armas no son loot», tablas de 4 líneas, pity oculto (D87–D88) | ✍ Base aprobada S3 |
+| [18 Crafting](docs/18-crafting.md) | Nodos deterministas, recolección directa, recetas v1, taller público (D89) | ✍ Base aprobada S3 |
 | [19 UI/UX](docs/19-ui-ux.md) | Interfaz, HUD, controles | 🟡 Esqueleto |
 | [20 Sonido y música](docs/20-sonido-musica.md) | Paisaje sonoro, música | 🟡 Esqueleto |
 | [21 Arte y atmósfera visual](docs/21-arte-y-atmosfera-visual.md) | Art Bible — herencia de El Mundo | 🟡 Esqueleto |
@@ -84,18 +85,57 @@ de la moneda única, T8 resuelta, cap ligado al piso techo, arma inicial libre +
 por prueba M10, sin catch-up. **P-P1 🔴 (la última deuda roja) está SALDADA** —
 CUÁDRUPLE hito de sesión: jefe + layout + misterio + progresión.
 
-**Candidatos para la próxima sesión (en orden recomendado):**
-1. **07-Maestría**: la curva completa nivel a nivel (1–50, «nada >2 niveles sin
-   desbloqueo jugable»), el formato de las pruebas (P-P7) y la prueba M10 de
-   graduación (D56) — hereda todas las reglas ya aprobadas.
-2. **08-Enemigos**: bestiario completo del P1 (arquetipos, la Loba Blanca, mobs
-   nocturnos B16, spawning/respawn por presión — el layout ya lo pide).
-3. **POIs menores del P1** (~8–10, etiquetados en la guía de misterio §6) — o el
-   detalle de Albor (distritos, parcelas, NPCs P-M9).
-4. Deudas menores: tensión T3 (sostenibilidad B2P → doc 12), verificación externa
-   ligera de shurikens/lanza (con contexto RESUMIDO).
+**✅ S3 (2026-07-10): TRIPLE hito — MAESTRÍA, BESTIARIO y el P1 COMPLETO EN PAPEL:**
+- **07-Maestría** (D59–D62, P-P7 ✅): cadencia por TIEMPO (resuelta la
+  contradicción «>2 niveles» vs fichas S1; hitos universales M10/M34/M42/M46) ·
+  XP por kill ponderado · prueba M10 «mini-M30» por arma · ritmo rápido (M10 1.ª
+  sesión · M38 ~8–10 h · M50 ~20–25 h; el endgame es la COLECCIÓN).
+- **08-Enemigos** (D63–D66): fauna + los Susurros (Fanal/Velo/Brizna — pistas
+  vivas, una por verdad, RATIFICADAS) · 13 especies con nombres canónicos · sin
+  escalado + respawn por presión · noche = buff + exclusivas · la Loba Blanca.
+- **P1 Asentamientos y POIs** (D67–D69, P-M9 ✅, P-S3 parcial): Albor por dentro,
+  17 NPCs canónicos (6 maestros: Iria/Bran/Ferra/Nublo/Silba/Landro), ~330
+  parcelas (160/80/90), 9 POIs (3 de misterio: Piedras Contadas V1 · Escalera a
+  Nada V2 · Claro Redondo V3). **La vertical slice (A11) tiene TODO su contenido
+  definido en papel.**
+- **11-Parties** (D70–D73, P-S1 ✅ del todo): formación social + tablón LFG (sin
+  matchmaking) · loot personal + XP sin split · puerta ABIERTA al intento del
+  jefe (late-join, desconexión 2 min, crédito D40 intacto) · sin mecánica de
+  nivel dispar. El 09 quedó enlazado (la Loba = arquetipo mini-jefe global).
+- **12-Economía** (D74–D77, P-P6 ✅ estructura, T3 ✅, F5 ✅, F10 ✅): oro único
+  (+ costo de muerte 10 % del oro en bolsa — D16 completada) · mercado por piso
+  a precio fijo · mantenimiento suave sin pérdida de obra · B2P + cosméticos
+  post-v1 con regla dura (cero poder/territorio). Tabla de tensiones de la
+  filosofía actualizada (T3/T5/T6 → ✅).
+- **13-Parcelas y construcción — v2, REBUILD desde cero** (D78–D86, P-S3 ✅,
+  P-T3 ✅): Carlos pidió rehacer el sistema desafiando TODO. Sobrevivieron al
+  juicio: parcelas físicas (D86, más canónicas que antes) y las protecciones
+  (D79 auto-velado + sin texto libre · D80 altura por distrito · D82 anti-lag:
+  slider de cliente, gate del «distrito del infierno» a 60 fps en G4 = gama
+  media 2018). Cambió de raíz: **paradigma de DOS CAPAS** (estructura modular
+  con sockets + decoración paramétrica libre, D83 — reemplaza F8/F9) · **sets
+  de materiales por reino** (D84 — reemplaza F13; el gamut sobrevive) ·
+  **costo en materiales + oro** (D85 — el ladrillo se paga con mundo).
+- 🟡 menores: valores de XP y criterios M10 (doc 07), números por especie (doc
+  08), precios ancla (doc 12), tarifas del catálogo (doc 13), pase de escritura
+  de líneas de NPCs, nombre de la taberna, P-P8.
 
-Deuda visible: el `git commit`/`push` de S2 (lo hace Carlos).
+- **17-Inventario/loot + 18-Crafting** (D87–D89, P-P3/P-P4/P-P5 ✅ COMPLETAS):
+  3 rarezas suaves (+0/+10/+20 %) · sin durabilidad · **las armas no son loot**
+  (cierra la pregunta del doc 06) · pity suave oculto · tablas de 4 líneas ·
+  nodos deterministas con recolección directa sin herramientas · taller público
+  + banco de parcela · sin profesiones v1 · comida solo fuera de combate.
+
+**Candidatos para la próxima sesión (en orden recomendado):**
+1. **02-Mundo y pisos / consolidación**: pasar a limpio el doc 02 con todo lo de
+   S2–S3, y esbozar los temas de los pisos 4–5 (A14 los deja «por tematizar»).
+2. **14-Gremios / 15-Social / 16-PvP**: esqueletos con casi todo decidido en S0
+   (F1/F2/F6/F14) — consolidación liviana estilo doc 11.
+3. Deudas menores: P-C7 (stagger/super-armor), verificación externa de
+   shurikens/lanza, pase de escritura de NPCs, P-I4 (público objetivo/rating),
+   P-T4/P-T5 (concurrencia y región de servidores → doc 22).
+
+Deuda visible: el `git commit`/`push` de S3 (lo hace Carlos).
 
 ## Referencias
 

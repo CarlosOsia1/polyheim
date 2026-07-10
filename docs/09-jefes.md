@@ -73,4 +73,12 @@ conserva telegraph largo (≥1,0 s) aunque la fase acelere los demás.
 ## Por diseñar
 - [ ] Números de oro/loot del jefe (esperan docs 12/17)
 - [ ] Jefes de pisos 2–5 (tras el layout de sus pisos)
-- [ ] ¿Mini-jefes de mundo abierto con plantilla propia? (viven globales, D38)
+- [x] ¿Mini-jefes de mundo abierto con plantilla propia? — RESUELTO (S3, D66):
+      existen como arquetipo «mini-jefe global» del bestiario (doc 08 §2), con
+      mini-ficha dentro del doc 08 (no ficha aparte). Primera: **la Loba Blanca**
+      (doc 08 §5) — el ensayo general del jefe instanciado, mismo lenguaje
+      (manada, salto al lejano, aullido) un escalón antes del rito.
+
+> Enlaces S3: los adds y el ecosistema del jefe viven en el **bestiario completo
+> del P1** (doc 08, D63–D66); las reglas de instancia (puerta abierta al intento,
+> desconexión, crédito) quedaron consolidadas en el **doc 11 §4** (D72).

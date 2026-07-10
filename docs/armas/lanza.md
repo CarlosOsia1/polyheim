@@ -136,7 +136,8 @@ recovery · ulti 16f no cancelable · parry acertado: recovery 0.
 | M38 | Ultimate **Guerrero Supremo** |
 | **M50** | **PRUEBA DEL DRAGÓN** → técnica maestra **«Compás Doble»**: durante el Guerrero Supremo la Ráfaga se activa CADA golpe alterno y su cura sube al 1,5 % + cosmético (punta de bronce ardiente permanente) |
 
-- **Los niveles sin hito no otorgan nada.** Fallar una prueba = reintento con CD 5 min.
+- **Los niveles sin hito DE ARMA no otorgan nada** (hitos universales M10/M34/M42/M46
+  → doc 07, D59/D61). Fallar una prueba = reintento con CD 5 min.
 - **Prueba M30 «del Pasillo»** — desempeño de 90 s (oleadas continuas, NO se agotan):
   **≥ 12 Ráfagas completadas** · **≥ 3 reinicios del Impacto por asesinato** ·
   **≥ 8 golpes que conecten con 2+ enemigos en línea** · ≤ 3 golpes recibidos.

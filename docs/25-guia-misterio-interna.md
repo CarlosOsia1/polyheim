@@ -129,7 +129,20 @@ antes del P4–5 🟡.
 | **El Puente Viejo** | V2 | cauce | demasiado grande para el Manso: el río fue otra cosa (lectura V1 latente: escala del constructor) |
 | **Siluetas de la niebla** | V1/V2/V3 | — | el único hito de triple lectura: ¿pared, fragmentos vecinos, o el brote siguiente? NUNCA se enfocan (LOD/niebla lo garantizan) |
 | **Colmillo Viejo** (nombre) | V2 | — | «viejo»: ¿cuánto exactamente? El folk lo nombró; el folk no sabe |
-| POIs menores (~8–10) 🟡 | repartir | según familia | diseñar con el detalle de Albor/aldeas — cada uno etiquetado aquí antes de entrar |
+| **Las Piedras Contadas** ✅ (S3, D69) | V1 | corona | siete piedras de umbral en fila EXACTAMENTE equidistantes en una cima: a la naturaleza no le corresponde contar |
+| **La Escalera a Nada** ✅ (S3, D69) | V2 | silencio | escalera tallada en la Fronda que se corta a media pieza: seguía hacia algo que ya no está |
+| **El Claro Redondo** ✅ (S3, D69) | V3 | — | claro perfectamente circular, pasto en espiral, árboles inclinados hacia AFUERA: nada construido — crecimiento que se aparta |
+| POIs menores restantes (6 neutrales) ✅ | — | (el Hito del Camino lleva un glifo *cauce* como decoración canónica, sin etiqueta) | lista completa en `mundo/piso-01-asentamientos-y-pois.md` §6 |
+| **El Fanal** (Susurro 🌙, D63) 🟡 | V1 | — (ronda cerca de piedra de umbral) | una luz que recorre la MISMA ruta exacta cada noche: ¿alguien dejó rondas encendidas? Neutral: no ataca — CUMPLE una función… ¿cuál? |
+| **El Velo** (Susurro 🌙, D63) 🟡 | V2 | — | susurra donde la geografía no cuadra (la Espesura, la Cañada); se deshace en niebla sin cadáver: ¿eco de lo que vivía antes de la ruptura? |
+| **La Brizna** (Susurro 🌙, D63) 🟡 | V3 | — | cáscaras que se ANIMAN de noche junto a raíces y ruina integrada: ¿mudas del crecimiento haciendo… mantenimiento? |
+
+> **Nota S3 (D63):** la fauna extraña del P1 («los Susurros», doc 08 §4) entra al
+> sistema de siembra como pistas AMBIENTALES VIVAS — una especie por verdad,
+> ninguna zona monopoliza una teoría (§5 intacto). Nunca se explica qué son; sus
+> nombres son folk (regla 7.3). **✅ Etiquetas RATIFICADAS por Carlos en S3**
+> (junto a los 3 POIs de misterio de D69 — el P1 queda con SIEMBRA COMPLETA:
+> 2 pistas por verdad + 1 triple + 2 folk).
 
 **Teorías folclóricas de los NPCs del P1 (decidido por Carlos: contradictorias;
 una por verdad, nunca en boca de figuras de autoridad):**

@@ -130,7 +130,8 @@ cancelable siempre · A4→dash f16 · ulti 20f no cancelable · parry acertado:
 | M38 | Ultimate **Errante Colosal** |
 | **M50** | **PRUEBA DEL HIERRO ERRANTE** → técnica maestra **«Órbita»**: el retorno del Lanzamiento puede redirigirse UNA vez (reactivar durante la vuelta: el hacha vira hacia tu nueva posición — dos líneas de corte; el CD corre desde el lanzamiento: redirigir no te castiga) + cosmético (muescas ígneas) |
 
-- **Los niveles sin hito no otorgan nada.** Fallar una prueba = reintento con CD 5 min.
+- **Los niveles sin hito DE ARMA no otorgan nada** (hitos universales M10/M34/M42/M46
+  → doc 07, D59/D61). Fallar una prueba = reintento con CD 5 min.
 - **Prueba M30 «de la Tala»** — desempeño de 90 s (oleadas continuas, NO se agotan):
   **≥ 12 golpes que conecten con 2+ enemigos a la vez** · **≥ 6 lanzamientos cuyo
   retorno impacte al menos 1 enemigo** (con CD 12 s desde el lanzamiento caben 7–8:

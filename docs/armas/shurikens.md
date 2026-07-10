@@ -138,7 +138,8 @@ ulti 14f + no cancelable en vuelo · parry acertado: recovery 0.
 | M38 | Ultimate **Corte Final** |
 | **M50** | **PRUEBA DEL ENJAMBRE** → técnica maestra **«Quinta Estrella»**: la Corona orbita con 5 shurikens (y 5 al reactivar) y dura 5 s + cosmético (estrella de bronce) |
 
-- **Los niveles sin hito no otorgan nada.** Fallar una prueba = reintento con CD 5 min.
+- **Los niveles sin hito DE ARMA no otorgan nada** (hitos universales M10/M34/M42/M46
+  → doc 07, D59/D61). Fallar una prueba = reintento con CD 5 min.
 - **Prueba M30 «de la Grieta»** — desempeño de 90 s (oleadas continuas, NO se agotan):
   **≥ 5 Aguijones con 6+ cargas consumidas** · **≥ 15 ticks de Corona conectados** ·
   ≤ 3 golpes recibidos.

@@ -87,11 +87,13 @@ El nivel de zona crece con la distancia a la ciudad, DEFORMADO por el terreno
 |---|---|---|---|
 | Rol | spawn del JUEGO entero; corazón social del P1 | puerta a la mitad este; granjas y flores | puerto del lago; pesca, calma |
 | Servicios | todos: tablón E9, maestros de arma (E4), mercado F4, banco 🟡, **eco del portal** | tablón + vendedor + waypoint | tablón + vendedor + waypoint |
-| Parcelas (F15) | distrito(s) de parcelas — los lotes premium del juego (¡escasez real!) | lotes baratos con vista al campo | lotes junto al agua (los bonitos) |
+| Parcelas (F15/D68) | **160** en las Terrazas — los lotes premium del juego | **80** baratos con vista al campo | **90** junto al agua (los bonitos) |
 | Waypoint (B15) | ✓ | ✓ | ✓ |
 
 - 3 waypoints: primera llegada SIEMPRE a pie; después teleport pagando oro (B15).
-- NPCs: lista y personalidad pendientes (P-M9) — aquí solo se reservan los puestos.
+- **NPCs y detalle interno: RESUELTOS en S3 (D67–D69)** → distritos de Albor, los
+  6 maestros de arma, el roster de 17 NPCs con nombre y las parcelas exactas viven
+  en `piso-01-asentamientos-y-pois.md` ✅.
 
 ## 6. Zonas peligrosas y élite (escalones 2–3)
 
@@ -152,7 +154,7 @@ El nivel de zona crece con la distancia a la ciudad, DEFORMADO por el terreno
 | Zonas élite | 1 | la Senda |
 | Jefe instanciado | 1 | el Cubil |
 | Hitos mayores Capa 2 | 5 | §7 |
-| POIs menores 🟡 | ~8–10 | ruinas chicas, campamentos, claros de encargo (E9) — lista exacta con la guía A15 |
+| POIs menores ✅ | **9** (D69) | 3 de misterio (Piedras Contadas V1 · Escalera a Nada V2 · Claro Redondo V3) + 6 neutrales — lista en `piso-01-asentamientos-y-pois.md` §6 |
 | **Densidad** | **~1,1 POI/km²** | referencia para presupuestar pisos futuros |
 
 ## 11. Riesgos honestos

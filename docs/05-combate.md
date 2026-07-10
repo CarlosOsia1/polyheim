@@ -149,6 +149,11 @@ Mit  = DEF_objetivo / (DEF_objetivo + 50 + 10 × Nivel_del_ATACANTE)
 
 ## 5. Bestiario de referencia — Piso 1 (v0.4, re-derivado sin puntos débiles)
 
+> Este trío (normal/élite/jefe) es la REFERENCIA de balance. El bestiario completo
+> del P1 (13 especies + la Loba Blanca, arquetipos, IA, spawning) vive en el
+> **doc 08** desde S3 (D63–D66) — las fórmulas generadoras de abajo siguen siendo
+> la fuente de verdad numérica.
+
 **Fórmulas generadoras (válidas los 20 pisos):**
 `DEF_mob = 5N` (élite ×1,6 · jefe ×2) · `ATK_mob = 90 + 6,6N` bruto (élite ×1,4; jefe:
 básico ajustado a 3 golpes, pesado ≈ ×1,8) · `Vida_normal = 7 s × DPS efectivo del

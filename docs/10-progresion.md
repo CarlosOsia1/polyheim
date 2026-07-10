@@ -84,7 +84,7 @@ anterior ya se entendió, y aparece HACIENDO, no leyendo (Filosofía §7):
 | Minuto 0 | elección de arma (6, con ★ D35) + combate + nivel | moverse, pegar, esquivar, morir |
 | Primeros kills | **barra de maestría del arma** (visible al primer kill) | «el arma crece por USARLA» |
 | Nv 1–3 (anillo A1) | pociones · primer drop de equipo · tablón de Albor (E9) | curarse, margen de error, «hay encargos» |
-| Nv 3–5 | prueba de maestría 10 → **segunda arma** (D56) · primer viaje a una aldea → **waypoints** (B15) | compromiso→colección; el mapa se encoge pagando |
+| Nv 2–3 (1.ª sesión) | prueba de maestría 10 → **segunda arma** (D56; la M10 cae en ~30–60 min de juego por el ritmo rápido D62) · primer viaje a una aldea → **waypoints** (B15) | compromiso→colección; el mapa se encoge pagando |
 | Nv 5–7 | parcelas VISIBLES (comprables cuando el oro llegue — sin gate duro) · zonas peligrosas | codicia de casa; riesgo→recompensa |
 | Nv 8+ | encargo «El Alfa» · la Senda (élite) · gremios 🟡 nv 8 | el destino existe; hay contenido que aún gana |
 | Nv 10–12 | Colmillo Viejo → portal → **Piso 2** | el rito; la torre continúa |
@@ -101,8 +101,11 @@ anterior ya se entendió, y aparece HACIENDO, no leyendo (Filosofía §7):
    pide más «peso», la palanca es ensanchar E7, no inflar stats.
 2. **«La maestría sin números se siente lenta»** en jugadores acostumbrados a +1 %:
    mitigación — cada desbloqueo es una CAPACIDAD jugable (una cancelación nueva
-   cambia tu mano más que +3 % de daño). El doc 07 debe garantizar que ningún tramo
-   de maestría pase >2 niveles sin desbloquear algo jugable.
+   cambia tu mano más que +3 % de daño). ~~El doc 07 debe garantizar que ningún tramo
+   de maestría pase >2 niveles sin desbloquear algo jugable.~~ **Regla reemplazada
+   en S3 (D59):** la cadencia se mide en TIEMPO, no en niveles (chocaba con las
+   fichas S1) — topes por fase en doc 07 §3 (aprendizaje ≤60 min · profundización
+   ≤~2,5 h · prestigio ~4,5 h de expresión).
 3. **La prueba M10 como gate de la 2.ª arma** puede frustrar si la prueba está mal
    calibrada (es el primer «examen» del juego): diseñarla generosa — evalúa
    comprensión, no perfección (formato en doc 07 / P-P7).

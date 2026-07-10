@@ -152,7 +152,8 @@ acción** (de ahí sale el Juicio).
 | M38 | Ultimate **Marea Carmesí** |
 | **M50** | **PRUEBA DEL OCASO ROJO** → técnica maestra **«Acecho Perpetuo»**: el Colmillo armado no caduca y la cadena conserva su posición 6 s tras cualquier interrupción — perdón, no techo + cosmético (estela carmesí tenue) |
 
-- **Los niveles sin hito no otorgan nada.** Fallar una prueba = reintento con CD 5 min.
+- **Los niveles sin hito DE ARMA no otorgan nada** (hitos universales M10/M34/M42/M46
+  → doc 07, D59/D61). Fallar una prueba = reintento con CD 5 min.
 - **Prueba M30 «del Sabueso»** — desempeño de 90 s (oleadas continuas, NO se agotan):
   **≥ 8 Colmillos conectados** · **≥ 10 remates (L3) conectados** · **≥ 2 castigos de
   parry dentro del stun** · ≤ 3 golpes recibidos. (Mide lo que ES: tejido y castigo.)

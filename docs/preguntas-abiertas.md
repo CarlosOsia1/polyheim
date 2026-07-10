@@ -24,7 +24,9 @@
   Three.js/WebGPU + Electron), servidor Node, build web opcional (→ A9, confirmada).~~
 - ~~✅ **P-T2. Código del prototipo** — RESUELTA: reusar los paquetes puros (terrain,
   atmosphere, protocolo/movimiento, clipmap, voz), apps nuevas limpias (→ G3).~~
-- 🟠 **P-T3. Specs mínimas objetivo** (¿qué PC debe moverlo a 60 fps?).
+- ~~✅ **P-T3. Specs mínimas objetivo** — RESUELTA (→ G4): gama media ~2018
+  (GTX 1060 / RX 580, 8–16 GB RAM) a 60 fps; es la vara de TODOS los presupuestos
+  de rendimiento. Máquinas menores: slider «detalle de vecindario» + ajustes.~~
 - 🟠 **P-T4. Concurrencia objetivo** (¿cuántos jugadores simultáneos por piso/servidor?
   ¿canales/shards por piso si se llena?). El prototipo soporta 12 por instancia.
 - 🟠 **P-T5. Región inicial del servidor y latencia objetivo** (¿LATAM primero?).
@@ -50,9 +52,10 @@
   por distancia a la ciudad, deformados por el terreno; era nivel de zona/mobs
   (→ D45).~~
 - 🟢 **P-M8. ¿Eventos de mundo?** (invasiones, clima extremo, jefes de campo).
-- 🟠 **P-M9. NPCs:** aparecen en la lista de sistemas de [F] pero no tienen diseño ni
-  hogar: ¿vendedores, maestros de arma (pruebas de maestría), banco, tablón de misiones?
-  ¿Tienen diálogo/personalidad o son funcionales?
+- ~~✅ **P-M9. NPCs** — RESUELTA (→ D67 + D69): «funcionales con chispa» (nombre +
+  oficio + 3–5 líneas rotativas, sin árboles de diálogo); roster canónico de 17 del
+  P1 en `mundo/piso-01-asentamientos-y-pois.md`. Queda 🟡 el pase de escritura de
+  las líneas exactas (de una sola mano, reglas doc 25).~~
 
 ## Combate
 
@@ -87,24 +90,44 @@
 - 🟠 **P-P2. Curva de XP fina** — el cap ya está (→ D55: ligado al piso techo, v1 =
   20); quedan los números (XP por nivel, tiempo-a-cap objetivo ~25–35 h 🟡, XP por
   fuente) — con playtest.
-- ~~✅ **P-P3. Equipo** — RESUELTA: equipo ligero, 3–4 slots, stats simples, sin
-  sets/gemas/sub-stats (→ E8).~~ Queda: ¿rarezas? — definir con el doc 17.
-- 🟠 **P-P4. Loot:** tablas por enemigo, rarezas, ¿drops únicos por jefe/piso?
-- ~~✅ **P-P5. Crafting** — RESUELTA en alcance: v1 mínimo = recolección por bioma +
-  consumibles (→ F12). El detalle (recetas, estaciones) va en el doc 18.~~
-- 🟠 **P-P6. Economía:** moneda única o varias; fuentes y sumideros de oro; anti-RMT;
-  ¿mercado global por piso o por pueblo?
-- 🟢 **P-P7. Formato exacto de las pruebas de maestría** (E4): ¿instanciadas, del
-  «maestro del arma», métricas (parries, combos sin daño, élites)?
+- ~~✅ **P-P3. Equipo** — RESUELTA COMPLETA: equipo ligero, 4 slots, stats simples
+  (→ E8) + 3 rarezas suaves Común/Fino/Excepcional, sin durabilidad (→ D87).~~
+- ~~✅ **P-P4. Loot** — RESUELTA en estructura (→ doc 17 §4 + D87/D88): tabla de
+  4 líneas por enemigo (oro/materiales/equipo/raros), loot personal D71, jefe
+  premium 1.ª vez B17, pity suave oculto. Números exactos 🟡 con beta.~~
+- ~~✅ **P-P5. Crafting** — RESUELTA COMPLETA: v1 mínimo (F12) + ejecución D89
+  (nodos deterministas, interacción directa sin herramientas, taller público +
+  banco de parcela, sin profesiones, comida solo fuera de combate). Recetas
+  exactas 🟡 en doc 18 §3.~~
+- ~~✅ **P-P6. Economía** — RESUELTA en estructura (→ D74–D77, doc 12): oro único ·
+  mercado por piso a precio fijo · mantenimiento suave de parcelas · anti-RMT
+  (binding + fricciones) · T3 saldada (cosméticos post-v1, regla dura cero
+  poder/territorio). Quedan 🟡 los precios ancla (con beta) y P-T6 (costos de
+  infra).~~
+- ~~✅ **P-P7. Formato exacto de las pruebas de maestría** — RESUELTA (→ D61 + fichas
+  §8): las 3 pruebas (M10/M30/M50) son instancias del maestro del arma, gratis, CD
+  5 min, escaladas a tu nivel; M10 = mini-M30 de comprensión (criterios 🟡 doc 07
+  §6), M30 desempeño 90 s, M50 dominio contrarreloj — estas dos ya vivían en las
+  fichas.~~
+- 🟢 **P-P8. Contenido de los hitos de expresión de maestría** (D59/D54): títulos y
+  cosméticos de M10/M34/M42/M46 (nombres, arte dentro de la paleta F13) — puede
+  esperar al doc 19/21.
 
 ## Social y vivienda
 
-- ~~✅ **P-S1. Tamaño de party** — RESUELTA: 4 (→ F3).~~ Queda: ¿raids más grandes
-  post-v1? 🟢
+- ~~✅ **P-S1. Tamaño de party** — RESUELTA: 4 (→ F3); formación, reparto, puerta
+  del jefe y niveles dispares cerrados en S3 (→ D70–D73, doc 11).~~ Queda: ¿raids
+  más grandes post-v1? 🟢 (regla ya fijada: los jefes de piso JAMÁS se
+  re-balancean a raid)
 - 🟠 **P-S2. Gremios:** funciones (banco, sede, misiones, territorio), tamaño.
-- 🟠 **P-S3. Parcelas:** ¿cuántas por pueblo? ¿escasez real o instanciadas? ¿visitas de
-  otros jugadores? ¿tiendas de jugador en parcelas?
-- 🟢 **P-S4. Moderación:** reportes, mute, nombres, comportamiento en voz.
+- ~~✅ **P-S3. Parcelas** — RESUELTA COMPLETA: físicas (F15) · cantidad D68
+  (330 = 160/80/90) · impuestos D76 (mantenimiento suave) · visitas/permisos D81
+  (público/amigos/gremio/party/privado + co-construcción) · tiendas de jugador =
+  post-v1. Sistema completo en doc 13 (D78–D81).~~
+- 🟢 **P-S4. Moderación (parcialmente resuelta):** construcciones ✅ (D79:
+  auto-velado + sin texto libre + sanciones escaladas). **Quedan** para doc 23:
+  chat/voz (mute, reportes), nombres de jugador, herramientas de GM, presupuesto
+  del rol de moderación (doc 13 §10 lo exige desde el lanzamiento).
 
 ## Instancias y jefes
 

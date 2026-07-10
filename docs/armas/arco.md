@@ -116,8 +116,10 @@ dash desde f8 · recovery de A4 → dash desde f8 · ulti: 18f no cancelable.
 | M38 | Ultimate **Plenilunio** |
 | **M50** | **PRUEBA DEL CIERVO DE PLATA** → técnica maestra **«Compás Firme»**: cargas duran 6 s y fallar ya no resta — perdón, no techo + cosmético |
 
-- **Los niveles sin hito no otorgan nada** (progreso hacia el siguiente). Curva de XP →
-  doc 07/10. Fallar una prueba = reintento libre con cooldown 5 min.
+- **Los niveles sin hito DE ARMA no otorgan nada** (progreso hacia el siguiente); los
+  hitos UNIVERSALES (M10 graduación · M34/M42/M46 expresión) los define el doc 07
+  (D59/D61). Curva de XP → doc 07 §5. Fallar una prueba = reintento libre con
+  cooldown 5 min.
 - **Prueba M30 «de la Vigilia»** — **prueba de DESEMPEÑO de 90 s (las oleadas NO se
   agotan)**: instancia del maestro arquero, oleadas continuas a tu nivel. Criterios:
   precisión ≥ 70 % · Luna Llena ≥ 50 % del tiempo en combate · **≥ 3 Ecos de Plata
