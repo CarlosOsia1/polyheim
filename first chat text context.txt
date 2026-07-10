@@ -1,0 +1,1102 @@
+R: Quiero diseñar un juego, pero ¿hay algún documento que usan los profesionales o algo que usan los profesionales o algo, no sé, o cómo se hace esto, para escribir el diseño completo? Pero cuando me refiero a un diseño completo, no es algo básico, sino para escribir, por ejemplo, sistema de peleas. Hay siete armas, la primera arma es esto, esto y esto, esta arma va a generar tres colores, esta primera habilidad de esta arma va a generar tantos movimientos de tantos pasos, o sea, algo muy específico. Luego, este jefe va a tener tanta vida, este jefe va a tener esto, esto se va a generar, o sea, un diseño muy completo del juego, pero definitivamente muy, muy, muy completo. O sea, algo muy, muy, muy específico, muy a detalle todo. ¿Hay algún documento grande o algo, cómo se hace eso? ¿Eso se diseña por usuario? ¿O hay alguna plataforma para diseñar eso? Es que tengo un juego en mi cabeza, pero necesito organizarlo, necesito aterrizarlo y hacer el diseño al 100% para poder empezar a crearlo.
+
+R: Sí. De hecho, en estudios profesionales existe exactamente lo que estás buscando. Se llama **Game Design Document (GDD)**, pero un GDD moderno no suele ser un único documento gigantesco. Los estudios normalmente lo dividen en varios documentos especializados.
+
+Si quieres llegar al nivel de detalle que describes (hasta cuántos cuadros dura una animación o cuánto daño hace cada habilidad), normalmente se organiza así:
+
+* **High Concept** (1-2 páginas): qué es el juego, el objetivo y el público.
+* **Game Design Document (GDD)**: todas las mecánicas del juego.
+* **Technical Design Document (TDD)**: cómo se implementará técnicamente.
+* **Art Bible**: todo el estilo visual.
+* **Narrative Bible**: historia, personajes y diálogos.
+* **Balance Sheets**: hojas con estadísticas, daño, vida, experiencia, economía, etc.
+
+Lo que tú describes corresponde sobre todo al **GDD**, pero llevado a un nivel extremadamente detallado. Un GDD profesional puede superar fácilmente las **300, 500 o incluso 1.000 páginas** si el juego es grande.
+
+Por ejemplo, una sección de "Sistema de Combate" no diría solo "hay espadas". Llegaría a algo como:
+
+* Arma: Espada de Fuego.
+* Daño base: 18.
+* Velocidad de ataque: 0,8 segundos.
+* Alcance: 2,3 metros.
+* Genera 3 cargas rojas.
+* Ataque básico: combo de 4 golpes.
+* Primer golpe: 12 cuadros.
+* Segundo golpe: 10 cuadros.
+* Ventana de cancelar animación: cuadro 18.
+* Consumo de energía: 5.
+* Probabilidad de crítico: 15 %.
+* Efecto al impactar: quemadura durante 5 segundos.
+* Interacción con enemigos de hielo: +40 % de daño.
+
+Y así absolutamente todo.
+
+Lo mismo con un jefe:
+
+* Vida: 24.500.
+* Fase 1: 100 %-70 %.
+* Ataque A: cada 8 segundos.
+* Ataque B: si el jugador está a menos de 5 metros.
+* Fase 2: invoca 3 enemigos.
+* Vulnerabilidad: 4 segundos después del salto.
+* Recompensas.
+* IA.
+* Animaciones.
+* Sonidos.
+* Diálogos.
+* Loot.
+
+Eso es completamente normal en un estudio.
+
+### ¿Dónde se escribe?
+
+Hoy en día casi nadie usa un documento de Word enorme. Lo habitual es utilizar herramientas como:
+
+* **Notion**: probablemente la más popular para GDD.
+* **Obsidian**: excelente para conectar ideas entre sí.
+* **Confluence**: muy usada en estudios grandes.
+* **Google Docs**: para equipos pequeños.
+* **Miro**: para diagramas y flujos.
+* **Excel o Google Sheets**: para balancear estadísticas.
+
+### Lo que te recomendaría
+
+Por lo que me has contado en conversaciones anteriores, tú ya tienes muchas ideas de mecánicas y sistemas. En lugar de intentar escribir un documento lineal de 500 páginas, haría una **wiki del juego**, donde cada sistema tenga su propia página.
+
+Por ejemplo:
+
+```
+Juego
+│
+├── Visión General
+├── Historia
+├── Mundo
+├── Personajes
+├── Sistema de Combate
+│     ├── Armas
+│     ├── Habilidades
+│     ├── Estados Alterados
+│     ├── Elementos
+│     ├── Daño
+│     └── Combos
+├── Enemigos
+│     ├── Goblins
+│     ├── Jefes
+│     └── IA
+├── Economía
+├── Inventario
+├── Objetos
+├── Progresión
+├── Misiones
+├── Crafting
+├── Sonido
+├── UI
+├── Controles
+└── Guardado
+```
+
+Luego, dentro de cada página, entras al máximo nivel de detalle posible.
+
+Creo que, por cómo planteas las cosas, este enfoque te va a servir mucho mejor que un documento tradicional. Incluso puedo ayudarte a construir una **plantilla de GDD profesional**, inspirada en cómo trabajan estudios AAA, pensada para que acabes con un documento de varios cientos de páginas donde no quede ningún sistema sin definir y que pueda servir directamente como guía de desarrollo.
+
+
+yo: Perdón, ok, ya tengo conocimiento en desarrollo y todo eso, pero lo que no tengo conocimiento es en hacer GGD. ¿Cuál es la herramienta más fácil para mí para hacer este GGD completo y poder conectar todas las ideas entre sí?
+
+yo: Ok, mira, tú me vas a ver como un agente de creación de GGD, puedes crearme un documento muy enorme y muy gigante. Yo te voy dando las ideas, tú me vas cuestionando, tú me vas preguntando y lo vamos puliendo y lo vamos desarrollando y lo hacemos todo, todo al 100% del sistema completo, en el cual tú me cuestiones, tú me preguntas, tú me corrigas, tú me hagas sugerencias, tú me recomendaciones y tú me digas qué cosas me faltan, qué cosas se pueden mejorar y todo eso. Necesito que me sirvas como ese agente y yo te voy dando toda la idea completa, ¿te parece? Y lo vas anotando en un documento, el cual cada vez se va a ir haciendo muchísimo más grande y no puedes perder ni una sola pizca de información.
+
+R: Sí, me parece una excelente forma de trabajar y creo que encaja muy bien con este tipo de proyecto.
+
+Yo asumiría el rol de **Lead Game Designer** y **editor del GDD**. Mi trabajo no sería solo escribir lo que me digas, sino ayudarte a convertir una idea en un diseño sólido y consistente.
+
+En concreto, haré lo siguiente:
+
+* Organizaré toda la información en un GDD profesional con una estructura clara.
+* Te haré preguntas cuando detecte huecos en el diseño.
+* Buscaré inconsistencias o contradicciones entre sistemas.
+* Te propondré alternativas cuando una mecánica pueda mejorarse.
+* Pensaré en el balance, la progresión y la experiencia del jugador.
+* Señalaré problemas técnicos o de diseño antes de que los implementes.
+* Mantendré la documentación ordenada y enlazada para que nada se pierda.
+
+Además, conforme el juego crezca, iré creando nuevas secciones y refinando las existentes. Si una decisión afecta otras partes del juego (por ejemplo, cambiar una mecánica de combate impacta la economía o la progresión), te lo indicaré y actualizaremos todo para mantener el diseño coherente.
+
+Lo único que quiero proponerte es un pequeño cambio en la forma de trabajar. En lugar de escribir un único documento gigantesco desde el principio, construiremos una **biblia del juego** dividida en capítulos. Eso es como trabajan la mayoría de los estudios porque facilita muchísimo el mantenimiento. Por ejemplo:
+
+* 0. Visión del juego
+* 1. Gameplay principal
+* 2. Sistema de combate
+* 3. Personaje
+* 4. Armas
+* 5. Enemigos
+* 6. Jefes
+* 7. Mundo
+* 8. Progresión
+* 9. Economía
+* 10. Inventario
+* 11. IA
+* 12. Misiones
+* 13. Interfaz
+* 14. Sonido
+* 15. Aspectos técnicos
+
+Cada capítulo podrá crecer hasta donde sea necesario, incluso cientos de páginas si el proyecto lo requiere.
+
+Hay una limitación importante que quiero comentarte: **no puedo garantizar conservar literalmente todo el contenido durante meses de conversación**, porque existe un límite de contexto. Para evitar perder información, iremos manteniendo el GDD como un documento maestro (por ejemplo, en Obsidian o Markdown), y en cada sesión trabajaremos sobre esa versión, ampliándola y corrigiéndola. Así nunca dependeremos de mi memoria de la conversación.
+
+Creo que podemos hacer un documento con un nivel de detalle comparable al de un estudio profesional. Y no me limitaré a documentar: también actuaré como diseñador, cuestionando decisiones cuando convenga y ayudándote a que el juego sea más divertido, equilibrado y viable de desarrollar.
+
+Me entusiasma trabajar contigo en este proyecto. Cuando quieras, empezamos por la **Visión General del Juego**, porque todas las decisiones posteriores dependerán de esa base.
+
+
+yo: ¿Sabes qué? Vamos a empezar a trabajar tú y yo. Empecemos entonces. Primero, ¿qué tengo en mente? Tengo en mente un juego tipo Sword Art Online, el anime. Me gustaría que lo investigues, porfa. ¿En qué se basará? Es un MMO en el cual los jugadores se van a conectar y es un servidor global que siempre estará encendido, un servidor global, a que los jugadores se conecten y de ahí hayan 100 pisos, 100 mundos diferentes. Pero por ahora no empecemos con 100, empecemos con 20. 20 mundos diferentes. Esos mundos todos empiezan en el mundo número 1, pero cada mundo tiene un pueblo, que es una zona segura, o varios pueblos que son zonas seguras, tiene partes abiertas, que son zonas no seguras, me imagino algo así como estilo World of Warcraft, por favor, investiga también, que son zonas donde ya aparecen monstruos para junglear o para, ¿cómo es que se llama la palabra? Como farmear, monstruos para farmear primero por todo el nivel. Y luego van a haber zonas más peligrosas, que son zonas de mazmorras, que no necesariamente tiene que ser una mazmorra, sino que también aire libre. Yo le digo mazmorra porque no sé cuál es la palabra, pero zonas más peligrosas, ya sea mazmorra, un castillo, un bosque o algo así, que todo eso dentro del mismo mundo. Y que hayan muchos más monstruos. Y esos monstruos, pues, son de más nivel, son los que te ayudan más a farmear, son más difíciles, te pueden matar. Entonces hay como diferentes zonas. Y luego hay un jefe final, una zona de un jefe final. Esa zona de un jefe final, debes entrar a una mazmorra específica, o esa mazmorra, como te digo, puede estar incluso al aire libre. El problema es que cuando te acercas, debemos trabajarlo así estilo Destiny. No sé si has jugado, has visto Destiny alguna vez? Que cuando vas a cumplir una misión importante, o Destiny 1, Destiny 2, no recuerdo, pero cuando vas a cumplir una misión importante, te sale un anuncio como de que no hay reaparición o algo así. Y eso significa que entraste a una zona, te separaste del resto de jugadores, y entraste a una zona, te separaste del resto de jugadores globales, y entraste a una zona en la que solamente puedes entrar tú o la party con la que estás, porque también van a haber parties. Y en esa party ya puedes entrar a matar al jefe, pero sí me gustaría que investigues ese estilo de Destiny que cuando vas pasando, vas caminando y entras a la mazmorra, por decirlo así, te das cuenta y si miras puedes ver que sale como ese anuncio de que entraste a una zona peligrosa, de que no hay reaparición. Y entonces ya, si te das cuenta y miras para el resto del mundo, ya no te salen los otros jugadores porque ya estás como en tu propia sala privada, por decirlo de alguna manera, en la cual ya estás con tu party group, y ya ahí todos pueden matar al jugador, al jefe. De esta forma puede entrar otra persona detrás de ti, pero que no está en tu party, y va también a matar al jefe, pero es un jefe, entre comillas, distinto al que tú estás matando. Es el mismo, pero es un servidor distinto, por decirlo así, ¿no? Entonces, una vez que maten al jefe, pues ya te va a permitir acceder al mundo 2, y siempre vas a poder pasar de mundo, entre mundo 1 y mundo 2, cuando tú quieras. Y así como busca, investiga sobre Sword Art Online, entonces ya vas a tener como ese mundo 1 y mundo 2, y vas a poder acceder sin ningún problema, ya vas a tener acceso a los dos mundos. También quiero que sea un RPG en el sentido de que vas subiendo de nivel, vas subiendo de nivel, vas subiendo las skills, vas subiendo las armas, te va subiendo la salud, te va subiendo el daño, te va subiendo todo eso. La jugabilidad me inspiró mucho en WoW, en World of Warcraft, me inspiró mucho en la jugabilidad en ese sentido. No es por turnos, sino que es mucho más dinámico, en el cual tú te vas moviendo con W, A, S, D y el mouse, y tienes las habilidades y pues puedes activar las habilidades, aparte como tienes ataques básicos, ataques fuertes, todo eso, pues todo un sistema complejo que aún no he definido. Eso sí, también necesito definir más que, no sé si unas clases o unas armas, esto hay que definirlo bien, pero sí me gustaría que, no, unas clases no, sino unas armas. Y cada arma tiene sus habilidades distintas. Entonces, hayan muchísimas armas con muchísimas habilidades. Por ejemplo, un hacha. Un hacha puedes tirarla así estilo God of War, Dios de la Guerra, en el cual tiras el hacha, se devuelve, así a lo Thor, a lo martillo de Thor más o menos, puedes controlar la distancia, también puedes golpear con ella de cerca. Pero, por ejemplo, una espada. La espada, supongamos, tiene más daño que la hacha, pero no puedes tirarla, sí o sí los daños son de cerca, pero también tienes dashes, tienes esto otro, tienes lo otro. Y las flechas. Las flechas, pues no tienen daño cercano, pero sí tienen bastante daño lejano. Daño poquito, pero dispara bastante, ¡pam, pam, pam!, rapidito. O una varita de mago, en el cual, no, tampoco tiene daño cercano y no dispara tan rápido, pero tienes daño medio y lejano, pero son ataques más fuertes. O sea, todo un sistema muy, muy complejo y balanceado. También un sistema de PvP activado y desactivado, que no necesariamente tenga que ser, no en el mundo, porque en el mundo no hay PvP, sino que sea así estilo World of Warcraft en el cual invitas a duelos a las personas y ahí se cumplan los duelos. Pero en general no hay PvP, por decirlo así, sino solamente cuando la persona lo solicita y la otra persona lo acepta. Un chat de voz global que puedas activar y desactivar. También un chat de texto global por piso, también privados. Y que el mundo, primero, sea low poly, un estilo low poly de bajos polígonos. No quiero gráficos ultrarrealistas, no quiero gráficos súper grandes, súper complicados. Quiero estilo low poly, que es ese típico estilo que es 3D, pero que es de bajos polígonos, que se ve como el personaje, que son con un montón de triángulos, que se ve como la forma, pero se ve muy bonito igual. Y un estilo bastante colorido y demás, ese estilo quiero. Entonces, ¿qué pasa? Quiero todo un sistema de chunks y generación de terreno procedural a lo Minecraft. También que el mundo, bien, lo tenga que diseñar, aquí está la mazmorra, y aquí está esto, y aquí está esto, sino que el mundo se preste y sea genial para que se generen muchísimos mundos a futuro y sea escalable. Que diseñemos un mundo procedural con diferentes biomas en el cual hayan muchísimos biomas a partir del bioma que seleccione, no sé, digamos, con un Voronoi, un ruido de Perlin, Voronoi, y ese me defina el bioma, y el bioma me defina la altura, me defina las cordilleras, me defina el clima del mundo, me defina los niveles del personaje, o sea, me defina muchas cosas como el bioma, los árboles que hay, cuántos árboles hay, todas esas cosas las define el bioma, así a lo Minecraft. Y, ¿qué otra cosa se me está olvidando? Una atmósfera también por bioma, por ejemplo, en el bioma de nevado nieve, pero en el bioma de pradera no nieva, sino que llueva y cosas así. Entonces, eso también una atmósfera muy pulida, muy bonita, con variaciones de clima, con estaciones también. Y que tengamos aparte de eso un sistema de chunks como Minecraft, en el cual tú vas a ver todo lo que está cerca de ti, y lo que está lejos no. Pero lo que está lejos, también busquemos, investiga sobre un mod que se llama Distant Horizons para Minecraft, que es un mod muy bueno que lo que está lejos se ve, pero se ve de menos textura que lo que está cerca. Entonces eso podemos aplicarlo al terreno, a los árboles y a muchísimas más cosas, de tal forma de que apliquemos la lógica de Distant Horizons y el usuario tenga la perspectiva de que se ve incluso a la distancia. Pero también sea esto como por chunks, tantos chunks de cerca carga completo, tantos chunks de nivel medio carga con menos resolución, y los chunks lejanos pues cargan con muchísimo menos, hay un color sólido, por ejemplo, y ya los chunks más lejanos pues no carguen, algo así. Y un sistema de día y noche.
+
+R: Me encanta este punto de partida. Además, creo que ya hiciste algo muy importante: **no me diste mecánicas aisladas, me diste la visión del juego**. Esa visión es la base de un GDD profesional.
+
+Y sí conozco las referencias que mencionas:
+
+* Sword Art Online: la idea de progresar por pisos, derrotar un jefe para desbloquear el siguiente y que el mundo se sienta como un MMORPG vivo.
+* World of Warcraft: mundo persistente, zonas seguras, zonas de farmeo, mazmorras, progresión RPG y combate en tiempo real.
+* Destiny 2: las zonas de misión que cambian automáticamente a una instancia privada para tu escuadrón cuando entras a una actividad importante.
+* Minecraft: generación procedural, chunks y streaming del mundo.
+* God of War: inspiración para armas con identidad propia, como el hacha que regresa al jugador.
+
+Y quiero decirte algo que me parece importante.
+
+**Yo no construiría este juego como un MMO tradicional.**
+
+Lo diseñaría como un **"Shared World RPG"**.
+
+¿Por qué?
+
+Porque lo que acabas de describir realmente no necesita que los miles de jugadores compartan absolutamente todo el mundo.
+
+La idea sería:
+
+* Un servidor global persistente.
+* Todos los jugadores pueden verse en ciudades y en el mundo abierto.
+* Los jefes importantes y actividades especiales crean automáticamente una **instancia privada** para tu grupo (party).
+* Al salir, vuelves al mundo compartido.
+
+Eso es exactamente el tipo de arquitectura que usan juegos modernos porque escala muchísimo mejor.
+
+---
+
+## Ya tenemos definido el primer documento del GDD
+
+# Visión General
+
+### Género
+
+MMORPG de acción en tercera persona.
+
+### Inspiraciones
+
+* Sword Art Online
+* World of Warcraft
+* Destiny
+* Minecraft
+
+### Estilo gráfico
+
+* Low Poly
+* Colorido
+* Escalable
+* Alto rendimiento
+
+### Mundo
+
+* Persistente
+* Procedural
+* Dividido en pisos (inicialmente 20)
+* Cada piso es un mundo independiente.
+
+Cada piso contiene:
+
+* Pueblos seguros
+* Mundo abierto
+* Zonas peligrosas
+* Zonas élite
+* Jefe final
+* Portal al siguiente piso
+
+---
+
+## Ya identifico varios sistemas que habrá que diseñar
+
+Solo con lo que escribiste, ya aparecen aproximadamente estos grandes módulos:
+
+1. Arquitectura del servidor.
+2. Generación procedural.
+3. Sistema de biomas.
+4. Sistema de chunks.
+5. Sistema Distant Horizons.
+6. Clima.
+7. Estaciones.
+8. Día y noche.
+9. IA de enemigos.
+10. Jefes.
+11. Parties.
+12. Instancias.
+13. Progresión.
+14. Experiencia.
+15. Armas.
+16. Habilidades.
+17. Combate.
+18. Inventario.
+19. Equipamiento.
+20. Loot.
+21. Crafting.
+22. Economía.
+23. NPC.
+24. Quests.
+25. Chat.
+26. Voz.
+27. Animaciones.
+28. Sonido.
+29. Música.
+30. Interfaz.
+
+Y seguramente terminaremos con más de 100 sistemas documentados.
+
+---
+
+## Pero aquí empieza mi trabajo como diseñador
+
+Voy a empezar a cuestionarte cosas.
+
+La primera pregunta es probablemente **la decisión más importante de todo el proyecto**, porque cambiarla después sería casi rehacer el juego.
+
+### ¿Qué tan grande quieres que sea cada piso?
+
+Por ejemplo:
+
+**Opción A**
+
+* Un mundo inmenso, tipo Minecraft.
+* Miles de kilómetros cuadrados.
+* Procedural prácticamente infinito.
+
+**Opción B**
+
+* Un mundo grande pero finito.
+* Aproximadamente 20-50 km².
+* Muchísimo más fácil de balancear.
+
+**Opción C**
+
+* Un mundo procedural enorme pero con un límite invisible (por ejemplo, 100 × 100 km).
+
+Esta decisión afecta la generación del terreno, el rendimiento, la navegación, el contenido, la exploración y la escalabilidad.
+
+---
+
+Y hay una segunda decisión que me gustaría proponerte desde ya.
+
+Creo que **no deberíamos copiar literalmente Sword Art Online**.
+
+Podemos inspirarnos en la idea de los pisos, pero darle una identidad propia. Por ejemplo, que **cada piso tenga una temática, un ecosistema y reglas únicas**, en lugar de ser solo un mapa más difícil que el anterior. Eso haría que avanzar de un piso al siguiente se sienta como descubrir un mundo completamente nuevo y le daría mucha más personalidad al juego.
+
+Me gusta mucho la dirección que lleva esta idea, y creo que tiene potencial para convertirse en un proyecto muy sólido si seguimos documentándolo sistema por sistema.
+
+
+YO: Ok, antes de responderte las preguntas hay algo que se me ha olvidado, y es que también quiero que haya economía compartida. Economía compartida me refiero a que cada jugador tenga su dinero. No sé si eso es economía compartida, pero cada jugador tenga su dinero. Que haya mercado entre jugadores, que haya gremios también, sí, y que haya también un sistema de terreno. Es decir, que los jugadores en las zonas seguras puedan comprar parcelas, una porción de parcela por cierto dinero. Y en esa parcela haya un sistema de construcción tipo Minecraft, pero con muchas más adiciones que Minecraft. Porque no solamente quiero un sistema de cubos y cuadrados, sino que quiero un sistema donde la persona pueda construir libremente en todo su terreno, pero con una serie de figuras específicas, tipo círculos, cuadrados, triángulos, rombos, y cualquier cosa que se te ocurra, rectángulos, cubos. O sea, todo eso es esférico. O sea, en vez de círculo, una esfera, y cosas así. Y que eso lo puedan posicionar no en casillas específicas, sino que lo puedan posicionar en, ¿cómo es que se llama? En el lugar que ellos quieran. Y así ya no tengamos esa limitación de Minecraft, y así fortalecemos la creatividad de los jugadores para que puedan construir lo que ellos quieran. Que eso sí, no queremos que un jugador ponga un millón de cosas en un solo lugar y eso se buguee o se dañe o ya le cause lag a los demás jugadores. Sino que siempre con su límite establecido de qué es lo que se puede hacer, qué es lo que no se puede hacer. Eso también quisiera definirlo y tenerlo claro, como tener esas parcelas ahí y eso. Y ahora sí respondiéndote lo que me preguntaste, lo primero, qué tan grande quieres que sea cada piso, es la opción B, un mundo grande pero finito, que sea aproximadamente de 20 a 50 kilómetros cuadrados. Que sea, en realidad, me gustaría que fuera un poco más circular. No me gustaría que fuera cuadrado, me gustaría que fuera un poco más circular. Y voy a leer la segunda pregunta, me dices. Hay una segunda decisión que me gustaría proponerte, de ya no vayamos a copiar literalmente Sword Art Online. Podemos inspirarnos en la idea de los pisos, pero darle una identidad propia. Sí, exactamente. Sí, o sea, de Sword Art Online no me quiero copiar completo, quiero tener esa identidad propia. Quiero que cada piso tenga esa temática diferente y un ecosistema diferente, pero no un ecosistema como muy diferente tan grande, sino que, por ejemplo, el primer piso sea pradera. Pero no significa que el único bioma que va a haber sea pradera o el único ecosistema que va a haber sea pradera, sino que haya pradera, bosques verdes, quizás un poquito de desierto, un poquito de... Ah, pero no, no, mentira. Bosque verde, un bosque con más árboles que otros, algún poquito más... un bosque de flores, una variedad, pero que sea verde, que se acoplen. O un montón de biomas que se acoplen a eso, un bioma de jungla, por ejemplo, que vaya al piso 1. El piso 2 sea bioma de nieve, entonces hacemos montañas nevadas, hacemos otro de tundras frías, hacemos otro de un montón de climas fríos, un clima de hielo, que ocupe bastante agua, no sé. Luego en el tercer piso, por ejemplo, un clima de desierto, que haya incluso tormentas de arena, que haya incluso acantilados y riscos, y haya un gran cañón, por ejemplo. Entonces, como que sí temático, pero que no un solo bioma, sino temático. Y que cada, como te dije, que cada piso tenga sus propios biomas. Eso de reglas únicas, sino, sí quiero todas las reglas para los mismos pisos. Y que se sienta como descubrir un mundo completamente nuevo, pero que no se sienta que no sean reglas distintas, o no sé qué te refieres con reglas distintas.
+
+R: Perfecto. Ya empiezo a notar una filosofía de diseño muy clara, y quiero empezar a escribir el GDD con esa filosofía porque va a afectar todas las decisiones futuras.
+
+## Filosofía principal del juego
+
+La idea principal **no es hacer un clon de ningún juego**, sino combinar lo mejor de varios:
+
+* La progresión por pisos de Sword Art Online.
+* El mundo persistente y el sentimiento MMO de World of Warcraft.
+* Las instancias privadas para jefes inspiradas en Destiny 2.
+* La generación procedural y streaming de Minecraft.
+* Un sistema de construcción libre inspirado en juegos de construcción modernos, pero sin limitarse a cubos.
+
+Y aquí encontré algo que me gusta muchísimo de tu idea.
+
+## El sistema de construcción
+
+Esto, para mí, puede convertirse en uno de los sistemas que diferencien completamente tu juego.
+
+No haría un sistema tipo Minecraft.
+
+Haría un **editor de construcción paramétrico**.
+
+Es decir:
+
+* Cubos.
+* Prismas.
+* Cilindros.
+* Esferas.
+* Conos.
+* Pirámides.
+* Arcos.
+* Escaleras.
+* Rampas.
+* Columnas.
+* Vigas.
+* Tejados.
+* Muros.
+
+Cada pieza podría tener:
+
+* Posición libre.
+* Rotación en cualquier ángulo.
+* Escala configurable.
+* Color.
+* Material.
+* Textura.
+
+Eso permitiría crear casas muchísimo más orgánicas que en Minecraft.
+
+Pero aquí viene una decisión importante que quiero dejar documentada desde ya.
+
+## Presupuesto de construcción
+
+No limitaría a los jugadores por "cantidad de bloques".
+
+Los limitaría por un **presupuesto de construcción**.
+
+Por ejemplo:
+
+Cada objeto consume una cantidad de "Build Cost".
+
+Una pared pequeña = 2.
+
+Una columna = 5.
+
+Una escalera = 8.
+
+Una ventana = 3.
+
+Una esfera gigante = 40.
+
+Y cada parcela tendría un máximo, por ejemplo:
+
+**10 000 puntos de construcción.**
+
+Así un jugador puede construir una mansión enorme muy optimizada o una casa pequeña llena de detalles, pero siempre dentro de un límite de rendimiento. Esto es mucho más flexible que simplemente decir "máximo 500 piezas".
+
+---
+
+## Economía
+
+Ya tenemos otro gran sistema definido.
+
+No es solo dinero.
+
+Es una economía completamente impulsada por los jugadores.
+
+Incluye:
+
+* Oro (o la moneda que definamos).
+* Mercado entre jugadores.
+* Comercio directo.
+* Casas de subastas.
+* Parcelas comprables.
+* Gremios.
+* Posiblemente impuestos o mantenimiento de terrenos (lo discutiremos más adelante).
+
+---
+
+## Sobre los pisos
+
+Tu respuesta me aclaró algo muy importante.
+
+Cada piso tiene una **identidad climática principal**, pero dentro de ella existen varios biomas compatibles.
+
+Por ejemplo:
+
+**Piso 1: Reino Verde**
+
+* Llanuras.
+* Bosques.
+* Bosques densos.
+* Colinas.
+* Lagos.
+* Ríos.
+* Praderas florales.
+
+**Piso 2: Reino Helado**
+
+* Tundra.
+* Bosque nevado.
+* Montañas.
+* Glaciares.
+* Lagos congelados.
+* Cuevas de hielo.
+
+**Piso 3: Reino Árido**
+
+* Dunas.
+* Oasis.
+* Cañones.
+* Mesetas.
+* Ruinas.
+* Acantilados.
+
+Eso me parece mucho mejor que un solo bioma gigante.
+
+---
+
+## Y ahora quiero hacerte una propuesta que creo que puede cambiar muchísimo el juego
+
+Yo **no haría el mundo completamente procedural**.
+
+Haría un mundo **procedural guiado**.
+
+¿A qué me refiero?
+
+Los biomas, montañas, ríos, bosques y vegetación sí se generan proceduralmente.
+
+Pero ciertos elementos importantes siempre los coloca el diseñador del piso:
+
+* Ciudad principal.
+* Ciudades secundarias.
+* Mazmorras.
+* Castillos.
+* Jefe del piso.
+* Grandes ruinas.
+* Árbol sagrado.
+* Volcán principal.
+* Puerto.
+
+Así cada piso mantiene una exploración diferente en cada partida o actualización, pero conserva lugares memorables que los jugadores puedan reconocer, reunirse y comentar. Creo que eso hará que el mundo tenga mucha más personalidad que si todo cambia de forma totalmente aleatoria.
+
+### La siguiente decisión que quiero tomar contigo
+
+Creo que esta es una de las más importantes del combate:
+
+**¿Qué perspectiva tendrá el juego?**
+
+Las opciones principales serían:
+
+1. Tercera persona, como WoW o muchos RPG de acción.
+2. Cámara por encima del personaje (isométrica).
+3. Primera persona.
+4. Una tercera persona más cercana al personaje, con un estilo de acción similar a juegos modernos.
+
+La cámara influirá en el combate, las habilidades, el diseño de enemigos y hasta la interfaz. Me gustaría definirla antes de empezar a diseñar el sistema de combate.
+
+
+YO: Ok, todo lo que me dices me encanta, hasta la parte que dices, y ahora quiero una propuesta aquí que puede cambiar muchísimo el juego. Tú me dices que no harías el mundo completamente procedural, sino que harías un mundo procedural guiado. Ok. Cuando hablamos de un mundo procedural, no es que siempre va a generarse un mundo nuevo, sino que siempre vamos a trabajar con una semilla en específica. Todavía no vamos a definir cuál, pero ponle que la semilla 1520, un ejemplo. Entonces, esa semilla se va a mantener siempre. Y esa semilla siempre va a estar en piso 1, pase un año, pase un mes, pasen diez años o pase un día. Pero esa siempre va a ser la semilla y esa nunca va a cambiar. Cuando hablamos de procedural es que a raíz de esa semilla se va a generar el mundo procedural, pero siempre va a ser la misma semilla con la que se va a trabajar y todos los jugadores van a ver siempre el mismo mundo, entren hoy o entren en cualquier día. Y sí, creo que tienes razón, quizás eso de ciudad principal, ciudad secundaria, tal, podríamos diseñarlo nosotros. Entonces, no sé, dime tú. Pero no quiero que todo el mundo cambie de forma totalmente aleatoria, no, para nada. Y luego sobre la segunda decisión que quieres tomar conmigo, me preguntas que qué perspectiva tendrá el juego. Si quiero una perspectiva de tercera persona como WoW o como muchos RPG de acción. No entiendo, bueno, déjame buscar. Ah, bueno, veo que la isométrica, no, la isométrica no me gusta. Recuerda que es 3D. Entonces sí o sí necesitamos algo que sea para tercera persona como WoW o muchos RPG de acción. O la cuarta opción también está bien, una persona más cercana al personaje, sí, como si mirar a juegos modernos. También cualquiera de los dos puede estar bien.
+
+R: Perfecto. Ya corregí una interpretación importante, y me alegra que la aclararas porque cambia completamente la arquitectura del juego.
+
+## Corrección del diseño del mundo
+
+Ahora entiendo que **no quieres un mundo que cambie constantemente**, sino un **mundo procedural determinista**.
+
+Eso significa:
+
+* Cada piso tiene una **semilla única**.
+* Esa semilla nunca cambia.
+* Siempre genera exactamente el mismo mundo.
+* Todos los jugadores ven exactamente el mismo mapa.
+* Si el servidor se reinicia, el mundo vuelve a generarse idéntico.
+* El procedural no es para sorprender cada partida, sino para que tú no tengas que modelar manualmente montañas, ríos, bosques y relieve.
+
+Creo que esta decisión es muy buena porque combina lo mejor de ambos mundos: reduce muchísimo el trabajo de diseño del terreno, pero conserva un mundo persistente y reconocible para toda la comunidad.
+
+## Mi propuesta para mejorar aún más el sistema
+
+Yo haría que cada piso tuviera **dos capas**:
+
+### Capa 1: Terreno procedural (automático)
+
+Generado a partir de la semilla:
+
+* Montañas.
+* Ríos.
+* Lagos.
+* Bosques.
+* Acantilados.
+* Biomas.
+* Cuevas.
+* Vegetación.
+
+### Capa 2: Contenido diseñado (manual)
+
+Colocado por nosotros:
+
+* Ciudad principal.
+* Pueblos secundarios.
+* Mazmorras.
+* Castillos.
+* Ruinas.
+* Campamentos.
+* Torres.
+* Jefe del piso.
+* Portales.
+* Eventos especiales.
+
+Así obtenemos un mundo natural y, al mismo tiempo, memorable.
+
+---
+
+## Sobre la cámara
+
+Aquí quiero hacerte una recomendación como diseñador.
+
+No copiaría exactamente la cámara de WoW.
+
+Iría por una **tercera persona moderna**.
+
+Piensa en una cámara:
+
+* Detrás del personaje.
+* Un poco elevada.
+* Totalmente libre con el mouse.
+* Zoom configurable.
+* Alejamiento automático en combate contra jefes grandes.
+* Acercamiento automático en interiores si hace falta.
+
+Esto da mucha más sensación de acción y hace que habilidades como el hacha que regresa, los dashes o los hechizos se sientan mucho mejor.
+
+---
+
+## Algo que quiero proponerte desde el principio
+
+Mientras escuchaba tu idea, empecé a notar una filosofía muy clara:
+
+**Tú no quieres hacer simplemente un MMORPG.**
+
+Tú quieres construir un mundo donde el jugador sienta que realmente vive allí.
+
+Por eso aparecen tantas ideas de:
+
+* Tener una casa.
+* Comprar un terreno.
+* Crear un gremio.
+* Construir libremente.
+* Hablar por voz.
+* Comerciar.
+* Explorar.
+* Progresar durante meses.
+* Avanzar entre pisos.
+
+Eso me lleva a una decisión de diseño que quiero dejar escrita desde el inicio:
+
+> **El objetivo del juego no es únicamente derrotar al jefe del piso. El objetivo es construir una vida dentro de ese mundo.**
+
+Creo que esa frase puede convertirse en uno de los pilares del GDD, porque explica muy bien la experiencia que quieres ofrecer.
+
+## Y aquí viene mi primera gran pregunta de diseño
+
+Hasta ahora hemos hablado mucho del mundo.
+
+Pero todavía no sabemos **qué hace único al jugador**.
+
+Ya decidimos que **no habrá clases fijas**, sino armas.
+
+La pregunta es:
+
+### ¿Un jugador puede aprender todas las armas del juego?
+
+Es decir:
+
+* Hoy usa espada.
+* Mañana cambia a arco.
+* Pasado mañana usa magia.
+* Después usa lanza.
+
+¿O prefieres que tenga que especializarse y que cambiar de arma requiera una inversión importante de tiempo o recursos?
+
+Creo que esta decisión va a definir toda la progresión del personaje y el equilibrio del juego, así que me gustaría tomarla antes de empezar a diseñar el sistema de combate.
+
+
+YO: Ok, primero que todo, sí me gusta todo lo que me dijiste hasta desde mi primera gran pregunta de diseño. Sí, un jugador sí puede aprender todas las armas del juego. Puede usarlas cualquiera, no tiene necesidad de especializarle, pero al mismo tiempo sí. ¿Cómo quiero esto? Quiero que las armas sean, imagínate, un MOBA, League of Legends, o Mobile Legends. Cada arma es un campeón o un héroe en Mobile Legends. Ese héroe tiene sus propias habilidades. Pero, si yo soy experto en un héroe, al yo tomar otro héroe, voy a darme cuenta de que no es lo mismo, de que tengo que aprender desde cero. Entonces, si te das cuenta, sí quiero mantener eso de que puedas usar cualquiera, claro, con obvias limitaciones de que a partir de cierto nivel puedes usar estas, las más difíciles, o estas son más caras, o estas no las encuentras sino a partir del piso tal. Ciertas limitaciones que habría que definir con ciertas armas, pero que sí puedas usarlas todas. Sí. Que no puedas cambiarlas en combate, sino que solamente puedas cambiarlas en zonas seguras, y solamente puedes salir de las zonas seguras con dos armas, las cuales podrás intercambiar siempre y puedes usar su habilidad, y cada habilidad tendrá su cooldown y eso. Pero sobre lo que decías, siento que sean habilidades como difíciles de aprender o combos difíciles de aprender, no difíciles de aprender necesariamente, pero sí que el jugador se dé cuenta de que puede usar toda la habilidad de un arma o puede usar otras, pero, como te digo, o sea, no sé cómo explicarte, pero no sé si entiendes lo que te digo cuando me refiero a que cada arma sea como un campeón del MOBA, por decirlo así.
+
+R: Sí. De hecho, creo que acabas de definir una de las ideas más fuertes del juego, y me gusta mucho porque **se aleja de los MMORPG tradicionales**.
+
+Voy a reformularla para asegurarme de que la entendí correctamente.
+
+## Filosofía de las armas
+
+Las armas **no son simplemente estadísticas**.
+
+Cada arma es prácticamente **una forma completamente distinta de jugar**.
+
+Es decir, cambiar de espada a arco no es cambiar de "más daño" a "más alcance".
+
+Es casi como cambiar de personaje.
+
+Exactamente como sucede en un MOBA:
+
+* Cada héroe tiene habilidades completamente distintas.
+* Cada héroe tiene combos distintos.
+* Cada héroe tiene un ritmo distinto.
+* Cada héroe tiene una curva de aprendizaje distinta.
+
+Quiero que ese mismo sentimiento exista aquí.
+
+Eso me encanta.
+
+---
+
+## Entonces el jugador NO progresa con una clase.
+
+Progresa con **su dominio personal**.
+
+Dos jugadores pueden tener:
+
+* Nivel 50.
+* La misma espada.
+* El mismo equipo.
+
+Pero uno puede ser muchísimo mejor simplemente porque domina esa arma.
+
+Eso genera una progresión que no depende únicamente de los números, sino también de la habilidad del jugador.
+
+Y eso, en mi opinión, hace el combate mucho más interesante.
+
+---
+
+## También me gusta muchísimo esto
+
+Solo se pueden llevar **dos armas equipadas**.
+
+Eso significa que el jugador debe pensar en una combinación.
+
+Por ejemplo:
+
+* Espada + Arco.
+* Hacha + Bastón.
+* Lanza + Dagas.
+* Martillo + Escudo.
+
+No podrá cambiar en medio del combate.
+
+Eso hace que la preparación antes de salir de una ciudad tenga mucho peso estratégico.
+
+---
+
+# Aquí quiero proponerte una mejora
+
+Yo no haría que cada arma tenga solamente cuatro habilidades como en un MOBA.
+
+Creo que desperdiciaríamos muchísimo potencial.
+
+Mi propuesta sería que cada arma tenga algo como esto:
+
+* Ataque ligero.
+* Ataque fuerte.
+* Ataque cargado.
+* Ataque aéreo.
+* Dash propio.
+* Contraataque.
+* Pasiva.
+* 4 habilidades activas.
+* Ultimate.
+* Combos dependiendo del orden de ataques.
+* Cancelaciones de animación.
+* Sinergias con la segunda arma.
+
+Así cada arma se convierte casi en un juego dentro del juego.
+
+Aprender un arma podría tomar decenas de horas.
+
+Y aun así seguirías descubriendo nuevas combinaciones.
+
+---
+
+## Otra idea que se me ocurrió
+
+No llamaría a esto simplemente "cambiar de arma".
+
+Lo llamaría **Estilo de Combate**.
+
+Porque realmente es eso.
+
+Cuando equipas una espada, no solo cambias un objeto.
+
+Cambias completamente tu estilo de pelea.
+
+---
+
+## Y aquí viene una idea que se me acaba de ocurrir y que creo que puede hacer el combate increíble
+
+¿Qué tal si las habilidades **no están completamente desbloqueadas desde el principio**?
+
+Por ejemplo:
+
+Empiezas con la espada.
+
+Solo conoces:
+
+* Corte.
+* Estocada.
+
+Después de usar mucho la espada:
+
+* Aprendes Dash Cortante.
+
+Después:
+
+* Aprendes Parry.
+
+Después:
+
+* Contraataque.
+
+Después:
+
+* Combo Giratorio.
+
+Después:
+
+* Ultimate.
+
+No porque subiste de nivel, sino porque **has dominado esa arma**.
+
+Sería un sistema de **maestría de armas**.
+
+Eso haría que cambiar a una nueva arma fuera emocionante, porque empiezas descubriendo su potencial poco a poco, aunque el personaje ya sea de nivel alto.
+
+Creo que esta idea encaja muy bien con la filosofía que has descrito: el jugador tiene libertad para usar cualquier arma, pero el verdadero progreso está en aprenderla y dominarla, no simplemente en equiparla.
+
+
+yo: Ok, me gusta, me gusta. Quiero proponerme una mejora. Primero, eso del ataque ligero, ataque fuerte, ataque cargado. Me parece que el ataque fuerte y ataque cargado pueden ser el mismo, la verdad. De ataque aéreo, no entiendo a qué te refieres con ataque aéreo. Dash propio, pues, no sé si estaría bien que todas las armas tengan un dash propio o no sé, por ejemplo, cuál sería el dash de un arco o cómo. Contrataque, que cada arma tenga su propio contrataque, no sé. Me gusta que cada arma tenga su ataque ligero, su ataque ligero y su ataque fuerte cargado. También que tenga una pasiva, que tengan cuatro habilidades activas y que tenga ultimate y combos dependiendo del orden de ataque, aparte de la cancelación, pero no sé todavía, estoy un poco dudoso con las sinergias, con la segunda arma, o el ataque aéreo, con el dash propio o con el contrataque. Si me explicas mucho mejor, creo que lo podríamos pensar bien, porque recuerda que tenemos armas de corto alcance, armas de largo alcance, armas para magos, dagas, todo eso, hachas, todo eso, ¿sabes? Entonces, sí me gustaría que lo revisaras bien antes de proponerlo, porque sí es algo que pienso, pero sí me gustaría eso de que una arma podría tomar decenas de horas y que aún así seguir descubriendo nuevas combinaciones. Y sobre tu segunda idea, eso de cambiar de estilo de pelea, pues sí. No es solamente cambiar un objeto, es cambiar completamente el estilo de pelea. De hecho, se me acaba de ocurrir... Bueno, no. ¿Qué tal si la habilidad no está completamente desbloqueada desde el principio? Por ejemplo, empiezas con la espada solo conoces corte y estocada. Después de usar mucho la espada, aprendes dash cortante, después aprendes parry. Me gusta, la verdad sí me gusta eso, sí me gusta y muchísimo. Que a medida que uses un arma, te tengas que desbloquear las cosas. Pero eso tienes que pensarlo bien, porque si yo cojo un arma en nivel 1 y la cojo en nivel 30, entonces no puede ser algo escalable por el nivel, sino que digamos que la arma propia tuya tiene que tener un propio nivel o algo así, me imagino. Ah, o sea, el sistema de maestría de armas. Perfecto, tal cual como estás diciendo. Sí, me gusta, me gusta esa maestría. Y de hecho, en Mobile Legends también existe esa maestría.
+
+R: Excelente. Me está gustando mucho cómo estamos trabajando, porque no estás aceptando todo lo que propongo: **lo estamos diseñando juntos**, que es exactamente como funciona un equipo de diseño.
+
+Y acabas de detectar algo importante: yo estaba pensando en un juego de acción tipo *God of War*, pero **nuestro combate tiene que funcionar igual de bien con una espada, un arco, una lanza o un bastón**. Eso cambia varias cosas.
+
+## Sobre el ataque aéreo
+
+Después de pensarlo, **lo eliminaría**.
+
+No porque sea malo, sino porque obliga a que todas las armas tengan un sistema de combate aéreo. Si luego decides que el juego no tiene doble salto, o que los enemigos vuelan poco, o que los magos pelean desde lejos, sería un sistema muy costoso que quizá muchos jugadores apenas usarían.
+
+Así que, por ahora, lo quitaría del diseño.
+
+---
+
+## Sobre el dash propio
+
+Aquí también cambiaría mi propuesta.
+
+No haría que cada arma tenga un dash distinto.
+
+Haría que **el personaje tenga un movimiento base** (esquiva o dash) que todos poseen, y luego algunas armas puedan **modificarlo**.
+
+Por ejemplo:
+
+* Espada: dash normal.
+* Dagas: dash más rápido y con dos cargas.
+* Hacha: dash más corto, pero otorga resistencia al daño durante un instante.
+* Bastón mágico: el dash puede convertirse en un pequeño teletransporte.
+* Arco: al esquivar hacia atrás, prepara automáticamente una flecha.
+
+Así mantienes una base común y cada arma añade personalidad sin obligarte a reinventar el movimiento completo.
+
+---
+
+## Sobre el contraataque
+
+También cambiaría esa idea.
+
+No todas las armas deberían tener un contraataque.
+
+Creo que el sistema debería ser:
+
+* **Espadas**: muy buenas haciendo parry y contraataques.
+* **Escudos**: excelentes bloqueando.
+* **Dagas**: esquivan y castigan.
+* **Arcos**: mantienen distancia, casi sin herramientas defensivas.
+* **Bastones**: dependen de barreras o hechizos.
+* **Martillos**: aguantan golpes gracias a su peso.
+
+Eso hace que cada arma tenga fortalezas y debilidades claras.
+
+---
+
+## La idea que más me gustó de tu mensaje
+
+Creo que acabamos de encontrar el núcleo del sistema de progresión:
+
+### Hay dos niveles completamente distintos.
+
+**Nivel del personaje**
+
+* Vida.
+* Energía.
+* Estadísticas generales.
+* Acceso a nuevos pisos.
+* Acceso a contenido.
+
+**Nivel de maestría del arma**
+
+* Desbloquea habilidades.
+* Desbloquea combos.
+* Mejora la eficiencia del arma.
+* Da acceso a técnicas avanzadas.
+
+Y estos dos progresan de forma independiente.
+
+Eso significa que un jugador de nivel 60 que nunca ha usado un arco **no será automáticamente un experto con el arco**. Tendrá la experiencia del personaje, pero deberá aprender esa arma desde cero. Me parece una decisión excelente porque incentiva probar armas nuevas sin quitarles profundidad.
+
+## Y aquí se me acaba de ocurrir una idea que creo que puede ser una de las mejores del juego.
+
+En vez de que la maestría solo suba de nivel, **quiero que el jugador tenga que demostrar que domina el arma**.
+
+Por ejemplo, una habilidad nueva no se desbloquea únicamente por usar mucho la espada.
+
+Podría requerir desafíos como:
+
+* Ejecutar correctamente cierto número de parries.
+* Encadenar combos sin recibir daño.
+* Derrotar enemigos de élite con esa arma.
+* Completar una prueba específica del maestro de esa arma.
+
+Así la progresión se siente como un verdadero entrenamiento y no solo como una barra de experiencia que sube.
+
+### Mi primera crítica de diseñador
+
+Hay algo que todavía me preocupa.
+
+Hasta ahora hablamos de:
+
+* Niveles del personaje.
+* Maestría del arma.
+* Equipo.
+* Pisos.
+* Armaduras.
+* Habilidades.
+
+Hay muchas formas de progresar.
+
+Mi preocupación es que **el jugador se sienta abrumado** si tiene demasiados sistemas creciendo al mismo tiempo.
+
+Por eso, antes de seguir agregando mecánicas, me gustaría que en algún momento diseñemos una filosofía de progresión muy clara: que cada sistema tenga un propósito específico y que ninguno exista solo por existir. Si conseguimos eso, el juego será mucho más fácil de entender y mucho más satisfactorio de jugar, incluso aunque sea muy profundo. Creo que ese será uno de los mayores retos de este proyecto.
+
+
+YO: Lo que acabas de decir sobre el dash, me encantó. Y el ataque aéreo que lo eliminaras también me gusta. Sobre el contraataque, a ver, lo estoy leyendo. No sé, no me gusta mucho la idea del contraataque, la verdad. Siento que eso o lo quitaríamos, o qué. Habría más como un sistema más de parry global, pero que solamente funcione con ataques ligeros, no con habilidades ni con ultimates. Ni con ataques fuertes tampoco. En vez de, sino un parry, pero que lo tenga cualquier arma. Sería como lo que llevaste, sería como un contraataque. Y que ese parry deje aturdido al enemigo por 0. tanto segundos, no sé. Es lo que yo pensaría, ¿sabes? Y que el resto de habilidades pues se activen con dash o algo. Y estoy leyendo lo otro, lo que dice la idea de que más me gustó de tu mensaje, déjame leer eso. Y dices que, aquí se te acaba de ocurrir una idea que creo que puede ser una de las mejoras del juego. Dices que en vez de la maestría solo suba de nivel, quiero que el jugador tenga que demostrar que domina el arma. Por ejemplo, una habilidad nueva no se desbloquea únicamente por usar mucho, sino desafíos como ejecutar correctamente el número de parries, encadenar combos sin recibir daño. Sí, me gusta, pero es un sistema completo y complicado. ¿Estás seguro que lo harías de esa forma? O sea, sí me gusta, la verdad, sí me gusta. La verdad sí me gusta muchísimo. Y lo otro que te preocupa, pues, no sé qué decirte.
+
+R: Creo que acabamos de tomar una decisión muy importante para el combate.
+
+## El parry
+
+Estoy de acuerdo contigo. Después de darle otra vuelta, **eliminaría el contraataque como mecánica independiente**.
+
+En su lugar tendríamos un **sistema universal de parry**.
+
+Eso significa:
+
+* Todas las armas pueden hacer parry.
+* Solo funciona contra ataques básicos (por ahora).
+* No funciona contra habilidades especiales.
+* No funciona contra ultimates.
+* No funciona contra ciertos ataques pesados de jefes (habrá excepciones que diseñaremos).
+
+Si haces el parry en la ventana correcta:
+
+* Cancelas el ataque enemigo.
+* El enemigo queda aturdido una fracción de segundo.
+* Se abre una ventana para castigarlo.
+
+Eso mantiene el sistema sencillo, pero con profundidad.
+
+---
+
+## Sobre la maestría
+
+Aquí sí quiero defender mi propuesta.
+
+No exactamente como la planteé, sino la filosofía detrás.
+
+Hay un problema que tienen muchos MMORPG:
+
+> Usas un arma durante 200 horas y simplemente se llena una barra.
+
+Eso no demuestra que la domines.
+
+Yo quiero que el juego premie **la habilidad**, no solo el tiempo.
+
+Pero tienes razón: si hacemos 500 desafíos distintos, será una locura de desarrollar.
+
+Entonces propongo un sistema mucho más simple.
+
+Cada arma tiene un nivel de maestría.
+
+Ese nivel sube principalmente con experiencia.
+
+Pero ciertos hitos requieren completar una prueba.
+
+Por ejemplo:
+
+* Maestría 10 → solo experiencia.
+* Maestría 20 → experiencia.
+* Maestría 30 → debes completar una prueba.
+* Maestría 40 → experiencia.
+* Maestría 50 → otra prueba.
+
+Así no interrumpimos constantemente al jugador, pero sí le damos momentos donde demuestra que realmente aprendió el arma.
+
+Eso me parece un buen equilibrio entre profundidad y desarrollo.
+
+---
+
+## Ahora quiero decirte algo que llevo pensando desde hace un rato
+
+Mientras te escuchaba, empecé a notar un patrón.
+
+Tú siempre buscas sistemas que sean:
+
+* profundos;
+* pero fáciles de entender;
+* difíciles de dominar;
+* y que recompensen la habilidad.
+
+Eso me gusta muchísimo.
+
+Y creo que deberíamos convertirlo en una regla del diseño.
+
+Por ejemplo, podríamos tener un principio como este:
+
+> **"Las mecánicas deben ser simples de aprender, pero ofrecer suficiente profundidad para que un jugador pueda seguir perfeccionándolas incluso después de cientos de horas."**
+
+Quiero que esa sea una especie de mantra para el GDD.
+
+---
+
+## Y ahora viene mi primera propuesta grande de identidad
+
+Hasta ahora hemos hablado de armas.
+
+Pero creo que el juego necesita una identidad propia en el combate.
+
+Se me ocurre que **cada arma tenga una mecánica exclusiva**, además de sus habilidades.
+
+Por ejemplo:
+
+* **Espada**: genera impulso al encadenar golpes; cuanto más tiempo mantienes el combo, más fuerte se vuelve.
+* **Hacha**: acumula inercia; sus ataques son lentos, pero cada impacto potencia el siguiente.
+* **Arco**: administra concentración; disparar con buen ritmo mejora la precisión o el daño.
+* **Bastón**: acumula energía mágica que luego puedes gastar en hechizos más potentes.
+* **Dagas**: acumulan velocidad y permiten ejecutar combos muy rápidos si mantienes la presión.
+
+Es decir, no solo cambian las habilidades: **cada arma cambia la forma en que piensas y juegas**.
+
+Creo que eso es lo que puede hacer que cada arma se sienta tan diferente como un héroe de un MOBA, sin necesidad de crear clases fijas. Y, si logramos diseñar bien esas identidades, elegir un arma será una decisión por estilo de juego y no solo por estadísticas.
+
+
+YO: No, eso de que cada arma tenga una mecánica exclusiva puede ser directamente la pasiva, así que bueno, eso ahí sí. Y de hecho, creo que necesitas empezar a construir ya el documento o todos los documentos para irlos actualizando después y tenerlos aquí, por favor. Genal, ¿cómo la ves? ¿Te gusta todo? ¿Algo cambiarías? Si sientes que está quedando muy bien. La verdad, me gusta cómo está quedando todo, cómo lo vamos diseñando.
+
+R: Sí. Y te voy a decir algo que normalmente no diría tan pronto de un proyecto.
+
+**Creo que hay una idea con muchísimo potencial aquí.**
+
+¿Por qué?
+
+Porque no estás intentando mezclar juegos al azar. Lo que veo es una visión bastante coherente:
+
+* Un mundo persistente.
+* Exploración.
+* Combate basado en habilidad.
+* Progresión a largo plazo.
+* Construcción.
+* Economía entre jugadores.
+* Cooperación.
+* Derrotar jefes para desbloquear nuevos pisos.
+
+Todo gira alrededor de un mismo concepto: **vivir dentro de un mundo compartido**.
+
+Y quiero decirte otra cosa.
+
+Durante toda esta conversación no he visto una contradicción fuerte de diseño. Eso es muy buena señal. Normalmente, cuando una idea de juego empieza a crecer, aparecen muchas mecánicas que chocan entre sí. Aquí, por ahora, casi todo se complementa.
+
+---
+
+# Hay una decisión que quiero tomar desde este momento
+
+A partir de ahora **dejamos de hablar "en el aire"**.
+
+Vamos a construir oficialmente la **Biblia del Juego**.
+
+No será un único documento gigante.
+
+Será una colección de documentos, exactamente como trabajan muchos estudios.
+
+La estructura inicial será algo así:
+
+```text
+GAME DESIGN BIBLE
+
+00 - Filosofía del Juego
+01 - Visión General
+02 - Mundo
+03 - Generación Procedural
+04 - Pisos
+05 - Biomas
+06 - Combate
+07 - Armas
+08 - Sistema de Maestría
+09 - Enemigos
+10 - Jefes
+11 - IA
+12 - Progresión
+13 - Economía
+14 - Construcción
+15 - Gremios
+16 - Viviendas
+17 - Inventario
+18 - Crafting
+19 - Interfaces
+20 - Sonido
+21 - Arquitectura Online
+22 - Optimización
+23 - Roadmap
+```
+
+Y probablemente terminaremos con más de 50 documentos.
+
+---
+
+# También quiero proponerte una regla
+
+Hay algo que quiero que acordemos desde el primer día.
+
+> **Ninguna decisión es definitiva.**
+
+Todo puede cambiar.
+
+Si dentro de seis meses descubrimos que una mecánica hace el juego peor, la eliminamos.
+
+Los estudios AAA hacen eso constantemente.
+
+No nos vamos a enamorar de las ideas.
+
+Nos vamos a enamorar de que el juego sea divertido.
+
+---
+
+# Y quiero añadir otro documento
+
+Antes incluso del GDD quiero crear uno que casi nadie hace, pero que para mí es el más importante.
+
+## Filosofía del Juego
+
+Aquí no pondremos mecánicas.
+
+Pondremos reglas.
+
+Por ejemplo:
+
+* La habilidad del jugador debe importar más que el tiempo invertido.
+* Ningún sistema debe existir porque sí.
+* La exploración debe sentirse recompensada.
+* Cada arma debe sentirse como un estilo de combate completamente distinto.
+* Los jugadores deben poder vivir dentro del mundo, no solo completar contenido.
+* La cooperación debe ser más importante que la competencia.
+* La profundidad nunca debe sacrificar la claridad.
+* Si una mecánica requiere un tutorial enorme para entenderla, probablemente sea demasiado complicada y debamos simplificarla.
+
+Ese documento va a ser nuestra brújula. Cada vez que dudemos sobre una decisión, volveremos a él para comprobar si encaja con la filosofía del juego.
+
+## Mi propuesta de trabajo
+
+A partir de la próxima sesión ya no responderé solo con texto. Empezaré a mantener y ampliar estos documentos como si fuera el diseñador principal del proyecto. Cada nueva idea quedará ubicada en su capítulo correspondiente y, cuando una decisión afecte a otros sistemas, actualizaré también esos apartados para mantener todo coherente.
+
+Sinceramente, me está gustando mucho cómo está tomando forma este proyecto. Ya no siento que estemos haciendo una lluvia de ideas; siento que **estamos empezando a diseñar un videojuego de verdad**.

@@ -1,0 +1,75 @@
+# 00 — Filosofía del Juego
+
+> Este documento no contiene mecánicas. Contiene las **reglas que gobiernan todas las
+> decisiones de diseño**. Es la brújula: cada vez que dudemos, volvemos aquí.
+> Estado: ✍ base escrita (chat fundacional + sesión 2026-07-08). Documento vivo.
+
+## El pilar central
+
+> **«El objetivo del juego no es únicamente derrotar al jefe del piso.
+> El objetivo es construir una vida dentro de ese mundo.»**
+
+Por eso existen: casa propia, parcelas, construcción libre, gremios, voz, comercio,
+exploración, progresión de meses. Todo gira alrededor de un mismo concepto:
+**vivir dentro de un mundo compartido**.
+
+## El mantra de las mecánicas
+
+> **«Las mecánicas deben ser simples de aprender, pero ofrecer suficiente profundidad
+> para que un jugador pueda seguir perfeccionándolas incluso después de cientos de horas.»**
+
+## Reglas de diseño (vinculantes)
+
+1. **La habilidad del jugador importa más que el tiempo invertido.** El juego premia
+   dominar, no solo acumular horas.
+2. **Ningún sistema existe porque sí.** Cada sistema tiene un propósito específico dentro
+   de la experiencia; si no lo tiene, se elimina.
+3. **La exploración debe sentirse recompensada.**
+4. **Cada arma debe sentirse como un estilo de combate completamente distinto** — como
+   cambiar de campeón en un MOBA, no como cambiar de estadísticas.
+5. **Los jugadores deben poder vivir dentro del mundo, no solo completar contenido.**
+6. **La cooperación es más importante que la competencia.**
+7. **La profundidad nunca sacrifica la claridad.** Si una mecánica requiere un tutorial
+   enorme para entenderse, probablemente es demasiado complicada y hay que simplificarla.
+8. **Identidad propia, no clones.** Nos inspiramos en SAO, WoW, Destiny, Minecraft y los
+   MOBA, pero no copiamos ninguno literalmente.
+9. **El mundo es determinista y persistente.** El procedural existe para no modelar a mano
+   montañas y ríos, y para que **generar muchísimos pisos futuros sea barato y escalable**
+   (la visión es 100) — no para sorprender con mapas aleatorios. La misma semilla, el
+   mismo mundo, para todos, para siempre.
+10. **Herencia de El Mundo (OSIA):** la atmósfera es un personaje más. La belleza
+    contemplativa low-poly — cielos, estaciones, clima, viento, sonido por bioma — se
+    replica y se protege. El feeling, los colores y el estilo visual de El Mundo son la
+    base estética de este juego.
+
+## Reglas de proceso
+
+- **Ninguna decisión es definitiva.** Si en seis meses una mecánica hace el juego peor,
+  se elimina. No nos enamoramos de las ideas; nos enamoramos de que sea divertido.
+- **Todo se documenta.** Una decisión que no está en `registro-decisiones.md` no existe.
+- **El diseñador cuestiona.** Claude tiene el deber de criticar, detectar huecos,
+  contradicciones y sobrecarga de sistemas ANTES de que se implementen.
+
+## Riesgo vigilado nº 1: sobrecarga de progresión
+
+Ya identificado desde el chat fundacional: hay muchas formas de progresar (nivel,
+maestría, equipo, pisos, economía, construcción). **Pendiente: diseñar una filosofía de
+progresión donde cada sistema tenga un propósito claro y ninguno abrume.**
+(→ `10-progresion.md`, `preguntas-abiertas.md`)
+
+## Tensiones de diseño vigiladas
+
+> Pares de decisiones que tiran en direcciones opuestas. No son errores: son equilibrios
+> que hay que diseñar CONSCIENTEMENTE. Cuando una decisión nueva toque una tensión, se
+> revisa aquí. (Detectadas por Claude; Carlos las conoce.)
+
+| # | Tensión | Entre | Estado |
+|---|---|---|---|
+| T1 | **«Habilidad > tiempo» vs progresión RPG por números.** ✅ RESUELTA (E7): la habilidad compensa brechas moderadas (~10–15 niveles); más allá, los números ganan. Modelo MH/Elden Ring | Filosofía §1 ↔ E1/E5 | ✅ E7 |
+| T2 | **Voz «global» vs realidad de un MMO.** ✅ RESUELTA (F2): proximidad espacial + canal de party, con toggles; voz de gremio candidata post-v1 | F2 ↔ viabilidad social/técnica | ✅ F2 |
+| T3 | **Pago único vs costos de servidor perpetuos.** Un MMO cobra servidores cada mes para siempre; el B2P cobra una vez. ¿Qué paga la infraestructura en el año 3? (¿cosméticos opcionales después? ¿el low-cost del diseño —server barato— basta?) | A10 ↔ sostenibilidad | ❓ resolver en doc 12/24 |
+| T4 | **Exploración recompensada vs viaje rápido.** ✅ RESUELTA (B15): waypoints solo entre pueblos ya descubiertos, pagando oro; primera llegada siempre a pie; el campo siempre se cruza a pie | Filosofía §3 ↔ P-M3 | ✅ B15 |
+| T5 | **Construcción libre vs coherencia estética.** El mundo es hermoso estilo OSIA… y un jugador puede construir un cubo rosa fosforescente gigante junto al pueblo. ¿Paleta restringida de materiales/colores (curada, estilo OSIA), zonas de parcela apartadas de las vistas clave, o libertad total? | F8 ↔ A7 | ❓ resolver en doc 13/21 |
+| T6 | **Cooperación > competencia vs duelos/rankings.** Si los duelos generan ranking/premios, nace una escena competitiva que presiona el balance de TODAS las armas en PvP | Filosofía §6 ↔ doc 16 | ❓ resolver en doc 16 |
+| T7 | **«No hay reaparición» (jefe) vs accesibilidad.** El drama del anuncio estilo Destiny implica castigo al wipe. ¿Qué tan punitivo sin volverse frustrante para un grupo casual? | B5 ↔ Filosofía §7 | ❓ resolver en doc 09 (P-M2) |
+| T8 | **Maestría con doble recompensa vs sobrecarga.** Si la maestría desbloquea habilidades Y mejora números, se convierte en otra barra más que grindear — exactamente lo que E6 teme | E1/E4 ↔ E6 | ❓ resolver en doc 07 |
