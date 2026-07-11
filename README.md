@@ -58,7 +58,7 @@ números de balance).
 | [19 UI/UX](docs/19-ui-ux.md) | HUD que respira, mapa que se dibuja (sin radar), daño discreto, sin mando v1, onboarding hacer-no-leer (D98) | ✍ Base aprobada S3 |
 | [20 Sonido y música](docs/20-sonido-musica.md) | Paisaje sonoro, música | 🟡 Esqueleto |
 | [21 Arte y atmósfera visual](docs/21-arte-y-atmosfera-visual.md) | Art Bible — herencia de El Mundo | 🟡 Esqueleto |
-| [22 Arquitectura técnica](docs/22-arquitectura-tecnica.md) | TDD — stack, red, servidor | 🟡 Esqueleto |
+| [22 Arquitectura técnica](docs/22-arquitectura-tecnica.md) | TDD: 150–250/piso + canales, NA-Este, G1/G2 ratificadas, presupuestos no negociables (G5–G6) | ✍ Base aprobada S3 |
 | [23 Seguridad y anticheat](docs/23-seguridad-anticheat.md) | Server-authoritative, abuso | 🟡 Esqueleto |
 | [24 Roadmap y alcance](docs/24-roadmap-y-alcance.md) | Fases F0–F6 con gates medibles, slice = Espada+Arco+Hacha, banco de construcción paralelo, anti-alcance (D97) | ✍ Base aprobada S3 |
 | [⛔ 25 Guía de misterio INTERNA](docs/25-guia-misterio-interna.md) | A15: las 3 verdades, glifos, reglas de siembra — **jamás se cuenta** | ✅ Aprobada por Carlos |
@@ -146,14 +146,19 @@ CUÁDRUPLE hito de sesión: jefe + layout + misterio + progresión.
   hacer-no-leer (el anillo A1 es el tutorial) · mute de una pulsación ·
   accesibilidad no opcional.
 
+- **22-TDD** (G5–G6, P-T4/P-T5 ✅, G1/G2 ratificadas): 150–250 jugadores por
+  piso + canales con mundo persistente ÚNICO · región NA-Este/Miami · celdas
+  dormidas · persistencia (el mundo NO se persiste: se regenera, G2) · voz P2P
+  con gating AOI → SFU post-v1 · presupuestos no negociables (§10).
+
 **Candidatos para la próxima sesión (en orden recomendado):**
-1. **22-TDD** (ratificar G1/G2, AOI/concurrencia P-T4, región P-T5, el pipeline
-   D78/D82 en detalle, la regla del HUD-antes-del-ataque que D98 exige).
-2. **03/04** (consolidación procedural/biomas con lo validado del prototipo +
+1. **03/04** (consolidación procedural/biomas con lo validado del prototipo +
    D92 estaciones) y **21-Arte** (Art Bible: gamut, los 16 glifos del doc 25,
    piedra de umbral, siluetas de especies).
-3. Deudas menores: recalibración D91 (F4), P-C7 (super-armor), 20-Sonido,
-   23-Anticheat, pase de escritura de NPCs (~70 líneas), P-I4 (rating).
+2. **20-Sonido** y **23-Anticheat** (los dos últimos esqueletos; 23 ya tiene
+   mucho sembrado: velado D79, logs D75/D79, reportes D95, anti-dupe §6 doc 22).
+3. Deudas menores: recalibración D91 (F4), P-C7 (super-armor), pase de
+   escritura de NPCs (~70 líneas), P-I4 (rating/público objetivo).
 
 Deuda visible: el `git commit`/`push` del cierre de S3 (lo hace Carlos — el
 commit `554ac60` cubrió hasta crafting; quedan el bloque de mundo D90–D93 y

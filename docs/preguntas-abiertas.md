@@ -27,9 +27,10 @@
 - ~~✅ **P-T3. Specs mínimas objetivo** — RESUELTA (→ G4): gama media ~2018
   (GTX 1060 / RX 580, 8–16 GB RAM) a 60 fps; es la vara de TODOS los presupuestos
   de rendimiento. Máquinas menores: slider «detalle de vecindario» + ajustes.~~
-- 🟠 **P-T4. Concurrencia objetivo** (¿cuántos jugadores simultáneos por piso/servidor?
-  ¿canales/shards por piso si se llena?). El prototipo soporta 12 por instancia.
-- 🟠 **P-T5. Región inicial del servidor y latencia objetivo** (¿LATAM primero?).
+- ~~✅ **P-T4. Concurrencia objetivo** — RESUELTA (→ G5): 150–250 por piso +
+  canales con mundo persistente único; escalado por AOI+VAT+celdas dormidas.~~
+- ~~✅ **P-T5. Región inicial** — RESUELTA (→ G6): NA-Este/Miami única al
+  lanzamiento (Colombia ~50–80 ms); multi-región post-v1 si la población paga.~~
 - 🟢 **P-T6. Costos de infraestructura aceptables/mes.**
 
 ## Mundo y pisos
