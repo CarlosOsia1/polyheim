@@ -56,10 +56,10 @@ números de balance).
 | [17 Inventario, objetos y loot](docs/17-inventario-objetos-loot.md) | Rarezas suaves, «las armas no son loot», tablas de 4 líneas, pity oculto (D87–D88) | ✍ Base aprobada S3 |
 | [18 Crafting](docs/18-crafting.md) | Nodos deterministas, recolección directa, recetas v1, taller público (D89) | ✍ Base aprobada S3 |
 | [19 UI/UX](docs/19-ui-ux.md) | HUD que respira, mapa que se dibuja (sin radar), daño discreto, sin mando v1, onboarding hacer-no-leer (D98) | ✍ Base aprobada S3 |
-| [20 Sonido y música](docs/20-sonido-musica.md) | Paisaje sonoro, música | 🟡 Esqueleto |
+| [20 Sonido y música](docs/20-sonido-musica.md) | Música escasa y ceremonial, audio como información, el «clink» del parry (D102) | ✍ Base aprobada S3 |
 | [21 Arte y atmósfera visual](docs/21-arte-y-atmosfera-visual.md) | Art Bible: avatares ligeros, VFX contenidos, telegrafía visual, glifos, acentos por reino (D101) | ✍ Base aprobada S3 |
 | [22 Arquitectura técnica](docs/22-arquitectura-tecnica.md) | TDD: 150–250/piso + canales, NA-Este, G1/G2 ratificadas, presupuestos no negociables (G5–G6) | ✍ Base aprobada S3 |
-| [23 Seguridad y anticheat](docs/23-seguridad-anticheat.md) | Server-authoritative, abuso | 🟡 Esqueleto |
+| [23 Seguridad y anticheat](docs/23-seguridad-anticheat.md) | Cliente hostil/servidor verdad, anomalías, sanciones de dos vías (D103) | ✍ Base aprobada S3 |
 | [24 Roadmap y alcance](docs/24-roadmap-y-alcance.md) | Fases F0–F6 con gates medibles, slice = Espada+Arco+Hacha, banco de construcción paralelo, anti-alcance (D97) | ✍ Base aprobada S3 |
 | [⛔ 25 Guía de misterio INTERNA](docs/25-guia-misterio-interna.md) | A15: las 3 verdades, glifos, reglas de siembra — **jamás se cuenta** | ✅ Aprobada por Carlos |
 | [Registro de decisiones](docs/registro-decisiones.md) | TODO lo decidido, con estado | ✍ Vivo |
@@ -157,14 +157,24 @@ CUÁDRUPLE hito de sesión: jefe + layout + misterio + progresión.
   (avatares ligeros, VFX que nunca tapan telegraphs, el código
   frío=parreable/ámbar=no).
 
-**Candidatos para la próxima sesión (en orden recomendado):**
-1. **20-Sonido** y **23-Anticheat** — los DOS ÚLTIMOS esqueletos de la biblia
-   (23 ya tiene mucho sembrado: velado D79, logs D75/D79, reportes D95,
-   anti-dupe doc 22 §6; 20 hereda el AmbientEngine y ahora la lluvia-que-tapa-
-   pasos de D100 le exige diseño de audio-como-información).
-2. Deudas menores: recalibración D91 (F4), P-C7 (super-armor), pase de
-   escritura de NPCs (~70 líneas), P-I4 (rating/público objetivo), contenidos
-   🟡 (glifos, biomas P2+, recetas, criterios M10).
+- **20-Sonido y 23-Anticheat cerrados** (D102–D103): música escasa y
+  ceremonial + audio como información (el «clink» del parry se prototipa en
+  F2) · doctrina cliente-hostil + validación total + sanciones de dos vías
+  (conducta escalada / integridad permaban directo).
+
+## 🏛 LA BIBLIA ESTÁ COMPLETA: 27/27 documentos con base aprobada
+
+**La fase F0 del roadmap (documentar antes de codificar, A6) está TERMINADA en
+su primera pasada completa.** Queda trabajo de PROFUNDIZACIÓN, no de huecos:
+
+1. **Deudas de diseño finas**: recalibración D91 (nv 11+, vive en F4) ·
+   P-C7 super-armor (el oso y los élites la piden) · P-I4 (rating/público) ·
+   verificación externa ligera de shurikens/lanza.
+2. **Pases de contenido 🟡**: líneas de los 17 NPCs (~70, de una sola mano) ·
+   diseño visual de los 16 glifos (doc 21 §4) · criterios M10 finos ·
+   recetas/precios (con playtest) · biomas y layouts P2–P5 (F6).
+3. **La decisión que sigue de verdad**: cuándo arranca F1 (fundaciones de
+   código) — el diseño ya no es la excusa. 🎉
 
 Deuda visible: el `git commit`/`push` del cierre de S3 (lo hace Carlos — el
 commit `554ac60` cubrió hasta crafting; quedan el bloque de mundo D90–D93 y
