@@ -2,7 +2,8 @@
 
 > Estado: ✅ **filosofía de progresión global APROBADA «POR AHORA» por Carlos**
 > (S2, D58; se reabre si chirría al diseñar el doc 07 o el 12). Columnas: D54
-> maestría solo desbloquea (T8 ✅) · D55 cap ligado al piso techo · D56 arma inicial
+> maestría solo desbloquea (T8 ✅) · ~~D55~~ **D91: cap = 10 × piso techo (v1 =
+> nivel 50; 10 niveles por piso, misma curva de poder)** · D56 arma inicial
 > libre + 2.ª por prueba M10 · D57 sin catch-up explícito. Aquí vivía el riesgo
 > nº 1 del diseño (E6): la regla de la moneda única es su respuesta. Quedan 🟡 los
 > números finos (P-P2, con playtest).
@@ -47,10 +48,12 @@ torre — y los tres progresan en SU moneda.
   (cancelaciones, combos avanzados), no stats. Cambiar de arma nunca castiga tu
   hoja de personaje: castiga tu músculo — que es exactamente D3 («cambiar de arma ≈
   cambiar de campeón»).
-- **D55 — Cap de nivel = nivel del piso techo de la torre** (v1.0: **nivel 20**, 5
-  pisos, A14). El cap VIVE: cuando la torre crece, crece. Nunca hay niveles de
-  «parking» esperando contenido, y el balance del lanzamiento no puede ser
-  trivializado por sobre-nivel (protege E7).
+- **D55 → REEMPLAZADA por D91 (S3): cap = 10 niveles × piso techo** (v1.0:
+  **nivel 50**, 5 pisos — Carlos: «cada piso debería tener 10 niveles; piso 1 del
+  1 al 10, piso 2 del 11 al 20»). El espíritu de D55 sobrevive entero: el cap
+  VIVE con la torre, sin niveles de parking, sin trivializar el balance — y la
+  CURVA DE PODER no cambia (N50 nuevo = N20 viejo, pendiente suave nv 11+;
+  05 §1). Más dings por piso, mismo poder.
 - **D56 — Primera arma: LIBRE entre las 6** al crear personaje (las estrellas D35
   orientan; elegir el bastón ★4 es tu funeral y tu derecho). **Segunda arma: se
   compra barata al superar la prueba de maestría 10 de la primera** (compromiso
@@ -68,9 +71,10 @@ torre — y los tres progresan en SU moneda.
   de POIs/waypoints/hitos (Filosofía §3: explorar paga) · jefes (grande la 1.ª vez,
   B17).
 - **Curva:** filosofía anti-inflación — el nivel es la renta, no el juego. Tiempo
-  al cap v1 (nv 20): **~25–35 h de juego normal** 🟡 (números finos con playtest);
-  ritmo percibido ~1 nivel/hora temprano, algo más lento al final. El «endgame»
-  nunca es la barra de nivel: son maestrías, la Senda, la casa, ayudar amigos.
+  al cap v1 (**nv 50**, D91): **~25–35 h de juego normal** 🟡 (las horas no
+  cambian con la re-escala: cambia la granularidad — un ding cada ~30–40 min en
+  vez de ~1/h; mejor feedback, mismo viaje). El «endgame» nunca es la barra de
+  nivel: son maestrías, la Senda, la casa, ayudar amigos.
 - Sin XP por construcción/social 🟡: esas actividades pagan en SUS monedas
   (expresión, oro, relaciones) — mezclarlas rompería la regla §1.
 

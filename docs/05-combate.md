@@ -46,15 +46,27 @@ estados alterados, feel (hitstop, stagger), y las reglas universales que toda ar
 
 ## 1. Stats del jugador (crecimiento LINEAL, anti-inflación)
 
-**Mapa nivel↔piso (supuesto de trabajo, por ratificar):** Piso 1 = niveles 1–10;
-después `nivel_piso(T) = 10 + 2,6·(T−1)` → Piso 5 ≈ 20 (tope v1.0); Piso 20 ≈ 60.
+**Mapa nivel↔piso — RATIFICADO CON CAMBIO en S3 (D91, decisión de Carlos;
+reemplaza el supuesto 2,6/piso):** **10 niveles por piso** — P1 1–10 · P2 11–20 ·
+P3 21–30 · P4 31–40 · P5 41–50 (**cap v1 = 50**, D91 reemplaza D55); la torre
+suma +10 por piso (P20 = nivel 200). **La curva de PODER no cambia**: nv 1–10
+idénticos (pendiente escuela); de nv 11 en adelante la pendiente por nivel baja a
+**~26 %** de la del P1, de modo que **N50 nuevo = N20 viejo** y **P20 = N60
+viejo** — más dings, mismo poder (E7/D57/anti-inflación intactas).
 
-| Stat | Fórmula (n = nivel) | N1 | N10 | N20 (fin v1) | N60 (tope) |
-|---|---|---|---|---|---|
-| **Vida (HP)** | `280 + 20n` | 300 | 480 | 680 | 1 480 |
-| **Estamina** | **100 plana** (D28 ✅) | 100 | 100 | 100 | 100 |
-| **Ataque (ATK)** | `18 + 2n` | 20 | 38 | 58 | 138 |
-| **Defensa (DEF)** | `8 + 1,5n` (redondeo al más cercano, ,5 arriba) | 10 | 23 | 38 | 98 |
+| Stat | Fórmula nv 1–10 (n) | N1 | N10 | pendiente nv 11+ 🟡 | N50 (fin v1) | P20 (tope diseño) |
+|---|---|---|---|---|---|---|
+| **Vida (HP)** | `280 + 20n` | 300 | 480 | +5/nivel | 680 | 1 480 |
+| **Estamina** | **100 plana** (D28 ✅) | 100 | 100 | — | 100 | 100 |
+| **Ataque (ATK)** | `18 + 2n` | 20 | 38 | +0,5/nivel | 58 | 138 |
+| **Defensa (DEF)** | `8 + 1,5n` (redondeo al más cercano, ,5 arriba) | 10 | 23 | +0,375/nivel | 38 | 98 |
+
+- ⚠ **Recalibración pendiente 🟡 (D91):** las fórmulas de mobs (`DEF = 5N` etc.)
+  y el término `10·Nivel` de la fórmula de daño se re-derivan para la nueva
+  escala ANTES de diseñar el bestiario del P2 (el P1 nv 1–10 y toda su
+  aritmética verificada quedan INTACTOS — el jefe nv 12 incluido). E7 se relee:
+  «la habilidad compensa ~10–15 niveles» ahora significa ~1–1,5 pisos (misma
+  brecha de poder).
 
 - Las fórmulas son **presupuesto total** (base + equipo E8 estándar del tramo, ~15–20 %
   de vida/DEF). Sin equipo del tramo, el mob normal te mata al 3.er golpe en vez del

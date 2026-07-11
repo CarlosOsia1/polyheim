@@ -29,7 +29,7 @@ números de balance).
 |---|---|---|
 | [00 Filosofía](docs/00-filosofia.md) | Pilares y reglas de diseño | ✍ Base escrita |
 | [01 Visión general](docs/01-vision-general.md) | Qué es el juego | ✍ Base escrita |
-| [02 Mundo y pisos](docs/02-mundo-y-pisos.md) | Estructura macro: 4 escalones, anillos, portales (D44–D51) | ✍ Estructura decidida |
+| [02 Mundo y pisos](docs/02-mundo-y-pisos.md) | Los 5 reinos de v1 tematizados (Cumbres, Cenizo), 10 niveles/piso cap 50, nunca clima perpetuo (D90–D93) | ✍ Consolidado S3 |
 | [🗺 Piso 1 «Reino Verde»](docs/mundo/piso-01-reino-verde.md) | **Primer layout completo** (Albor, la Senda, el Cubil, el portal) | ✅ Aprobado por Carlos |
 | [🏘 P1 Asentamientos y POIs](docs/mundo/piso-01-asentamientos-y-pois.md) | Albor por dentro, 17 NPCs canónicos, ~330 parcelas, 9 POIs menores (D67–D69) | ✅ Aprobado por Carlos |
 | [03 Generación procedural](docs/03-generacion-procedural.md) | Semillas, terreno, 2 capas | 🟡 Esqueleto |
@@ -50,9 +50,9 @@ números de balance).
 | [11 Parties e instancias](docs/11-parties-e-instancias.md) | Formación social, loot personal, puerta abierta al intento (D70–D73) | ✍ Base aprobada S3 |
 | [12 Economía y comercio](docs/12-economia-y-comercio.md) | Oro único, fuentes/sumideros, mercado por piso, mantenimiento de parcelas, T3 (D74–D77) | ✍ Base aprobada S3 |
 | [13 Parcelas y construcción](docs/13-parcelas-y-construccion.md) | **v2 REBUILD desde 0**: dos capas (modular sockets + libre), sets por reino, materiales+oro, anti-lag/anti-obsceno re-montados (D83–D86) | ✍ v2 aprobada S3 |
-| [14 Gremios](docs/14-gremios.md) | Gremios | 🟡 Esqueleto |
-| [15 Social, chat y voz](docs/15-social-chat-voz.md) | Chat por piso, voz, privados | 🟡 Esqueleto |
-| [16 PvP y duelos](docs/16-pvp-duelos.md) | Duelos consentidos | 🟡 Esqueleto |
+| [14 Gremios](docs/14-gremios.md) | Identidad pura, 50 miembros, sin banco/progresión (D94) | ✍ Base aprobada S3 |
+| [15 Social, chat y voz](docs/15-social-chat-voz.md) | Canales, amigos, emotes, burbujas, moderación base (D95) | ✍ Base aprobada S3 |
+| [16 PvP y duelos](docs/16-pvp-duelos.md) | Duelo a 1 HP en cualquier exterior, UN solo balance PvE (D96) | ✍ Base aprobada S3 |
 | [17 Inventario, objetos y loot](docs/17-inventario-objetos-loot.md) | Rarezas suaves, «las armas no son loot», tablas de 4 líneas, pity oculto (D87–D88) | ✍ Base aprobada S3 |
 | [18 Crafting](docs/18-crafting.md) | Nodos deterministas, recolección directa, recetas v1, taller público (D89) | ✍ Base aprobada S3 |
 | [19 UI/UX](docs/19-ui-ux.md) | Interfaz, HUD, controles | 🟡 Esqueleto |
@@ -60,7 +60,7 @@ números de balance).
 | [21 Arte y atmósfera visual](docs/21-arte-y-atmosfera-visual.md) | Art Bible — herencia de El Mundo | 🟡 Esqueleto |
 | [22 Arquitectura técnica](docs/22-arquitectura-tecnica.md) | TDD — stack, red, servidor | 🟡 Esqueleto |
 | [23 Seguridad y anticheat](docs/23-seguridad-anticheat.md) | Server-authoritative, abuso | 🟡 Esqueleto |
-| [24 Roadmap y alcance](docs/24-roadmap-y-alcance.md) | Hitos, orden de construcción | 🟡 Esqueleto |
+| [24 Roadmap y alcance](docs/24-roadmap-y-alcance.md) | Fases F0–F6 con gates medibles, slice = Espada+Arco+Hacha, banco de construcción paralelo, anti-alcance (D97) | ✍ Base aprobada S3 |
 | [⛔ 25 Guía de misterio INTERNA](docs/25-guia-misterio-interna.md) | A15: las 3 verdades, glifos, reglas de siembra — **jamás se cuenta** | ✅ Aprobada por Carlos |
 | [Registro de decisiones](docs/registro-decisiones.md) | TODO lo decidido, con estado | ✍ Vivo |
 | [Preguntas abiertas](docs/preguntas-abiertas.md) | TODO lo pendiente de decidir | ✍ Vivo |
@@ -126,16 +126,34 @@ CUÁDRUPLE hito de sesión: jefe + layout + misterio + progresión.
   nodos deterministas con recolección directa sin herramientas · taller público
   + banco de parcela · sin profesiones v1 · comida solo fuera de combate.
 
-**Candidatos para la próxima sesión (en orden recomendado):**
-1. **02-Mundo y pisos / consolidación**: pasar a limpio el doc 02 con todo lo de
-   S2–S3, y esbozar los temas de los pisos 4–5 (A14 los deja «por tematizar»).
-2. **14-Gremios / 15-Social / 16-PvP**: esqueletos con casi todo decidido en S0
-   (F1/F2/F6/F14) — consolidación liviana estilo doc 11.
-3. Deudas menores: P-C7 (stagger/super-armor), verificación externa de
-   shurikens/lanza, pase de escritura de NPCs, P-I4 (público objetivo/rating),
-   P-T4/P-T5 (concurrencia y región de servidores → doc 22).
+- **02-Mundo y pisos consolidado** (D90–D93, P-M8 ✅): **el arco de v1.0 quedó
+  tematizado entero** — Verde → Helado → Árido → **Cumbres** → **Cenizo**;
+  **10 niveles por piso, cap v1 = 50** (D91 reemplaza D55 — misma curva de
+  poder: N50 nuevo = N20 viejo, el P1 y su aritmética intactos); **nunca clima
+  perpetuo** (D92); sin eventos de mundo en v1 (D93).
 
-Deuda visible: el `git commit`/`push` de S3 (lo hace Carlos).
+- **Sociales cerrados** (D94–D96, P-S2 ✅): gremios de identidad pura (50, sin
+  banco/progresión) · canales + amigos + 12 emotes + burbujas del prototipo ·
+  duelo a 1 HP en cualquier exterior con **un solo balance: el PvE**.
+
+- **24-Roadmap** (D97): fases F0–F6 con gates medibles; primer jugable =
+  Espada+Arco+Hacha + Colmillo Viejo; construcción en banco paralelo (el gate
+  anti-lag corre temprano sin bloquear el combate); **anti-alcance explícito**
+  (~20 NO-features vinculantes); sin fechas por honestidad.
+
+**Candidatos para la próxima sesión (en orden recomendado):**
+1. **19-UI/UX** (HUD de combate, estrellas D35, medidores de arma, el editor de
+   2 capas, el mute de una pulsación que doc 15 exige) — o **22-TDD** (ratificar
+   G1/G2, AOI, P-T4/P-T5, el pipeline D78/D82 en detalle técnico).
+2. **Recalibración D91 en el doc 05**: pendientes nv 11+ y fórmulas de mob para
+   la nueva escala (vive en F4 del roadmap — no bloquea la slice).
+3. Deudas menores: P-C7 (stagger/super-armor), 03/04 (consolidación procedural/
+   biomas con lo validado del prototipo), verificación externa de shurikens/
+   lanza, pase de escritura de NPCs (~70 líneas), P-I4 (rating).
+
+Deuda visible: el `git commit`/`push` del cierre de S3 (lo hace Carlos — el
+commit `554ac60` cubrió hasta crafting; quedan el bloque de mundo D90–D93 y
+los sociales D94–D96).
 
 ## Referencias
 

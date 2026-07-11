@@ -1,7 +1,9 @@
 # 02 — Mundo y Pisos
 
-> Estado: ✍ estructura macro decidida (D44–D51) — **primer layout completo y
-> APROBADO: [Piso 1 «Reino Verde»](mundo/piso-01-reino-verde.md) (D52 ✅)**.
+> Estado: ✍ **consolidado S3** — estructura macro decidida (D44–D51) + **los 5
+> reinos de v1.0 tematizados (D90)** + **10 niveles por piso, cap v1 = 50 (D91)**
+> + **nunca clima perpetuo (D92)** + sin eventos v1 (D93). Layout completo del
+> P1 ✅ (D52) con asentamientos y POIs ✅ (D67–D69).
 
 ## Propósito
 Definir la estructura macro del mundo: los pisos, sus zonas, los portales, el ritmo de
@@ -37,27 +39,52 @@ desbloqueo y el mapa conceptual de cada piso (P1–P20).
 - Dos capas: procedural + Capa 2 a mano (B11); determinismo total (B10).
 
 ### Asentamientos y portales (patrón fijado por el P1)
-- **1 ciudad principal + 2 aldeas** en P1 (D48); la ciudad del P1 (Albor 🟡) es el
-  spawn de TODOS los jugadores del juego. Pisos futuros deciden su propio conteo.
+- **1 ciudad principal + 2 aldeas** en P1 (D48); **Albor** (canónico ✅) es el
+  spawn de TODOS los jugadores del juego; su interior, NPCs y parcelas: ✅
+  [`mundo/piso-01-asentamientos-y-pois.md`](mundo/piso-01-asentamientos-y-pois.md)
+  (D67–D69). Pisos futuros deciden su propio conteo.
 - **El portal vive tras la zona del jefe** (D51): geografía = narrativa (el jefe
   custodiaba el paso); apagado hasta tu primer kill; ceremonia de cruce sin pantalla
   de carga percibida (fundido a blanco-niebla ~2 s que cubre el streaming).
 
-## Layouts por piso
+### Niveles y clima (decisiones S3)
 
-| Piso | Reino | Doc | Estado |
-|---|---|---|---|
-| 1 | Verde | [piso-01-reino-verde.md](mundo/piso-01-reino-verde.md) | ✅ v1.0 APROBADO (D52) |
-| 2 | Helado | — | pendiente (candidato a estrenar subsuelo real, D47) |
-| 3 | Árido (gran cañón [F]) | — | pendiente |
-| 4–5 | por tematizar (A14) | — | pendiente |
+- **10 NIVELES POR PISO (D91, reemplaza D55 y el supuesto 2,6/piso de 05 §1):**
+  P1 = 1–10 · P2 = 11–20 · P3 = 21–30 · P4 = 31–40 · P5 = 41–50 (**cap v1 = 50**).
+  La torre suma +10 niveles por piso al crecer. **La curva de PODER no cambia**:
+  el P1 conserva su pendiente escuela; de nv 11 en adelante cada nivel sube ~¼ de
+  lo anterior — N50 nuevo = N20 viejo en poder (más dings, mismo balance;
+  E7/D57/anti-inflación intactas). Recalibración fina de fórmulas P2+ 🟡 en 05.
+- **NUNCA clima perpetuo (D92, regla de Carlos; refina B8/C4):** todo piso tiene
+  SIEMPRE estaciones y climas vivos — la identidad climática de un reino es su
+  RANGO, no una foto fija (el Helado tiene deshielo y ventisca; el Cenizo, lluvia
+  de ceniza y claros de brasa). Precisión: la penumbra de interiores/cuevas no es
+  clima (los Susurros de la Cañada siguen legales).
+- **Sin eventos de mundo en v1 (D93, cierra P-M8):** el ritmo vivo ya existe
+  (día/noche B16, clima C4, la Loba, la Senda); los eventos programados son
+  contenido-servicio post-lanzamiento.
+
+## Los 5 reinos de v1.0 (D90 — arco temático COMPLETO)
+
+| Piso | Reino | Niveles | Identidad | Estado |
+|---|---|---|---|---|
+| 1 | **Verde** | 1–10 | el reino amable que enseña | ✅ layout + asentamientos + bestiario |
+| 2 | **Helado** | 11–20 | duro, cuevas de hielo [F] — estrena el subsuelo real (D47) | pendiente |
+| 3 | **Árido** | 21–30 | el gran cañón [F], ocres y mesetas | pendiente |
+| 4 | **de las Cumbres** | 31–40 | alta montaña: picos, cornisas, viento como personaje; estaciones alpinas (D92) lo separan del Helado. ⚠ caveats anotados: acantilados sobre terreno una-altura cuestan (D47 — para entonces el subsuelo/vertical habrá madurado); vigilar solape climático con P2 | **tema ✅ (D90)** |
+| 5 | **Cenizo** | 41–50 | volcánico: roca negra, ríos de lava, ceniza que cae — el volcán principal [F] encuentra casa; el clímax legible de v1 y el guardián del cap | **tema ✅ (D90)** |
+
+- Los NOMBRES públicos de los reinos 2–5 son descriptores de trabajo (el folk los
+  nombrará como al P1: Albor, Brezal… — con cada layout).
+- Pisos 6–20 (alcance de diseño B3): se tematizan al crecer la torre, +10 niveles
+  cada uno.
 
 ## Por diseñar
-- [x] ~~Ratificar el layout del P1 y sus nombres~~ **HECHO (D52 ✅): todos los
-      nombres son canónicos** (Albor, Brezal, Remanso, el Manso, Lago Espejo, el
-      Gran Verde, la Vigía Rota, el Puente Viejo, la Loba Blanca)
-- [ ] Temáticas de los pisos 4–5 (y tabla completa piso → reino → nivel para los 20)
-- [ ] NPCs de pueblo: puestos reservados en el layout; diseño en P-M9
-- [ ] Reglas finas de la zona élite (respawn del mini-jefe, contenido de cofres
-      custodiados) — con docs 08/12/17
-- [ ] ¿Eventos de mundo? (P-M8)
+- [x] ~~Ratificar el layout del P1 y sus nombres~~ **HECHO (D52 ✅)**
+- [x] ~~Temáticas de los pisos 4–5~~ **HECHO (D90 ✅): Cumbres + Cenizo**
+- [x] ~~NPCs de pueblo~~ **HECHO (D67/D69 ✅): roster canónico en
+      `mundo/piso-01-asentamientos-y-pois.md`**
+- [x] ~~Reglas finas de la zona élite~~ **HECHO (S3): mini-jefe y respawns en
+      doc 08 §5/§8; cofres y tiradas en docs 12/17**
+- [x] ~~¿Eventos de mundo?~~ **HECHO (D93 ✅): no en v1, post-lanzamiento**
+- [ ] Layouts de P2–P5 (en orden, cada uno con su checklist de misterio doc 25 §5)

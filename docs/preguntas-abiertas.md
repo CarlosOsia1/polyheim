@@ -51,7 +51,9 @@
 - ~~✅ **P-M7. «El bioma define los niveles»** — RESUELTA: anillos de nivel SUAVES
   por distancia a la ciudad, deformados por el terreno; era nivel de zona/mobs
   (→ D45).~~
-- 🟢 **P-M8. ¿Eventos de mundo?** (invasiones, clima extremo, jefes de campo).
+- ~~✅ **P-M8. ¿Eventos de mundo?** — RESUELTA (→ D93): NO en v1 (el ritmo vivo ya
+  existe: noche B16, clima C4/D92, la Loba); eventos programados = contenido-
+  servicio post-lanzamiento.~~
 - ~~✅ **P-M9. NPCs** — RESUELTA (→ D67 + D69): «funcionales con chispa» (nombre +
   oficio + 3–5 líneas rotativas, sin árboles de diálogo); roster canónico de 17 del
   P1 en `mundo/piso-01-asentamientos-y-pois.md`. Queda 🟡 el pase de escritura de
@@ -119,7 +121,9 @@
   del jefe y niveles dispares cerrados en S3 (→ D70–D73, doc 11).~~ Queda: ¿raids
   más grandes post-v1? 🟢 (regla ya fijada: los jefes de piso JAMÁS se
   re-balancean a raid)
-- 🟠 **P-S2. Gremios:** funciones (banco, sede, misiones, territorio), tamaño.
+- ~~✅ **P-S2. Gremios** — RESUELTA (→ D94): identidad pura (emblema, chat,
+  roster/rangos), 50 miembros, sin banco/progresión/territorio en v1 (todos
+  candidatos post-v1 conscientes).~~
 - ~~✅ **P-S3. Parcelas** — RESUELTA COMPLETA: físicas (F15) · cantidad D68
   (330 = 160/80/90) · impuestos D76 (mantenimiento suave) · visitas/permisos D81
   (público/amigos/gremio/party/privado + co-construcción) · tiendas de jugador =
