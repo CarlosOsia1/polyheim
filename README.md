@@ -162,19 +162,26 @@ CUÁDRUPLE hito de sesión: jefe + layout + misterio + progresión.
   F2) · doctrina cliente-hostil + validación total + sanciones de dos vías
   (conducta escalada / integridad permaban directo).
 
-## 🏛 LA BIBLIA ESTÁ COMPLETA: 27/27 documentos con base aprobada
+## 🏛 LA BIBLIA ESTÁ COMPLETA: 27/27 — y F1 ARRANCA EN S4 (D104)
 
-**La fase F0 del roadmap (documentar antes de codificar, A6) está TERMINADA en
-su primera pasada completa.** Queda trabajo de PROFUNDIZACIÓN, no de huecos:
+**Carlos dio la orden: la próxima sesión SE PROGRAMA.** El protocolo completo
+vive en `CLAUDE.md` §⚡Protocolo de F1. Resumen para S4:
 
-1. **Deudas de diseño finas**: recalibración D91 (nv 11+, vive en F4) ·
-   P-C7 super-armor (el oso y los élites la piden) · P-I4 (rating/público) ·
-   verificación externa ligera de shurikens/lanza.
-2. **Pases de contenido 🟡**: líneas de los 17 NPCs (~70, de una sola mano) ·
-   diseño visual de los 16 glifos (doc 21 §4) · criterios M10 finos ·
-   recetas/precios (con playtest) · biomas y layouts P2–P5 (F6).
-3. **La decisión que sigue de verdad**: cuándo arranca F1 (fundaciones de
-   código) — el diseño ya no es la excusa. 🎉
+1. **Leer OSIA** (`d:\Workspace\OSIA`): `packages/terrain` → `packages/
+   atmosphere` (se reusa TAL CUAL, D100) → `packages/shared` →
+   `apps/world-server` / `apps/world-client`.
+2. **Confirmar la estructura 🟡** con Carlos: este repo como monorepo del juego
+   (`apps/game-client` · `apps/game-server` · `packages/*` + `docs/`).
+3. **Primer objetivo — EL GATE DE PARIDAD (D104, palabras de Carlos):**
+   *«abrir OSIA y abrir este juego y ver que la atmósfera es la misma, la
+   generación del mundo, el game feeling, los colores, los biomas, el cielo,
+   el clima — todo eso que sea el mismo»*. El Reino Verde generándose con su
+   semilla, la atmósfera de El Mundo corriendo idéntica, lado a lado.
+4. Presupuestos doc 22 §10 desde la línea 1; tests dorados de determinismo.
+
+**Deudas de diseño en paralelo** (no bloquean F1): recalibración D91 (F4) ·
+P-C7 super-armor · P-I4 rating · líneas de NPCs · glifos (doc 21 §4) ·
+layouts P2–P5 (F6). 🎉
 
 Deuda visible: el `git commit`/`push` del cierre de S3 (lo hace Carlos — el
 commit `554ac60` cubrió hasta crafting; quedan el bloque de mundo D90–D93 y

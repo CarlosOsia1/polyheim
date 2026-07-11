@@ -24,12 +24,21 @@ lanzamiento y — igual de importante — la lista explícita de lo que NO entra
 P1 entero en papel. Restan consolidaciones técnicas (03/04/19–23) que pueden
 avanzar en paralelo a F1.
 
-**F1 — FUNDACIONES:** extraer los paquetes puros del prototipo (G3: terrain,
-atmosphere, protocolo, clipmap, voz) a repo nuevo → servidor autoritativo con el
-movimiento COMPLETO (añadir velocidad vertical + gravedad para el salto D20) →
-el terreno del P1 generándose con su semilla (B10) + streaming/LOD heredados.
+**F1 — FUNDACIONES (ARRANCA EN S4 — D104):** extraer los paquetes puros del
+prototipo (G3: terrain, atmosphere, protocolo, clipmap, voz) → servidor
+autoritativo con el movimiento COMPLETO (añadir velocidad vertical + gravedad
+para el salto D20) → el terreno del P1 generándose con su semilla (B10) +
+streaming/LOD heredados.
 *Sale de F1: caminar/correr/saltar/nadar por el Reino Verde vacío, en red, a
 60 fps (G4).*
+
+> **EL GATE DE PARIDAD (D104 — criterio textual de Carlos):** *«quiero abrir
+> OSIA y abrir este juego y ver que la atmósfera es la misma, la generación del
+> mundo en general, el game feeling, los colores, los biomas, el cielo, el
+> clima — todo eso que sea el mismo».* La prueba de aceptación de F1 es
+> LITERAL: ambos juegos lado a lado, y El Mundo se reconoce en Polyheim —
+> misma alma (A7). Si algo se siente distinto sin decisión que lo respalde,
+> es un bug de paridad.
 
 **F2 — EL CORAZÓN DEL COMBATE:** la Espada patrón contra el lobo del claro.
 Fórmula de daño, estamina D28, dash, parry D27 **EN RED** (el riesgo nº 1 de

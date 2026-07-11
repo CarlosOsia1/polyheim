@@ -1,9 +1,35 @@
 # CLAUDE.md — Reglas de trabajo en «POLYHEIM ONLINE»
 
-> Proyecto: **Polyheim Online** (nombre actual; carpeta `likesao` = ruta histórica) —
-> el juego serio derivado del prototipo OSIA/El Mundo. Fase actual:
-> **diseño y documentación** (no se escribe código de juego).
+> Proyecto: **Polyheim Online** — el juego serio derivado del prototipo
+> OSIA/El Mundo. **Fase actual: F1 — FUNDACIONES DE CÓDIGO (desde S4, D104).**
+> La biblia de diseño está COMPLETA (27/27 docs con base aprobada; F0 cerrada
+> en S3): ahora SÍ se programa, siguiendo el roadmap (doc 24) y el TDD (doc 22).
 > Este archivo es vinculante. Léelo al inicio de CADA sesión.
+
+## ⚡ Protocolo de F1 (la fase de código — desde S4)
+
+1. **El primer objetivo es el GATE DE PARIDAD (D104, palabras textuales de
+   Carlos):** «abrir OSIA y abrir este juego y ver que la atmósfera es la
+   misma, la generación del mundo en general, el game feeling, los colores,
+   los biomas, el cielo, el clima — todo eso que sea el mismo». La prueba de
+   aceptación de F1 es LITERAL: ambos juegos lado a lado, El Mundo debe
+   reconocerse en Polyheim. Toda divergencia visual/atmosférica sin decisión
+   registrada que la respalde es un **bug de paridad**.
+2. **Leer OSIA antes de escribir código:** `d:\Workspace\OSIA` — en orden:
+   `packages/terrain` (generación determinista) · `packages/atmosphere`
+   (cielos/clima/estaciones — se reusa TAL CUAL, D100) · `packages/shared`
+   (protocolo/movimiento/net) · `apps/world-server` y `apps/world-client`
+   (estructura de referencia). Regla G3: extraer lo PURO; apps nuevas y
+   limpias (sin el código social/vestíbulo de OSIA).
+3. **Estructura propuesta 🟡 (confirmar con Carlos al arrancar S4):** este
+   repo se vuelve el monorepo del juego — `apps/game-client`,
+   `apps/game-server`, `packages/*` extraídos, conviviendo con `docs/`.
+4. **Los presupuestos del doc 22 §10 rigen desde la primera línea** (60 fps
+   en el PC objetivo G4, determinismo bit a bit con tests dorados, «un
+   presupuesto roto detiene la feature, no al revés»).
+5. **El diseño no se reabre desde el código en silencio:** si implementar algo
+   contradice un doc, se avisa, se decide con Carlos y se registra (Dxxx).
+   El orden de trabajo de F1→F3 vive en el doc 24 §2.
 
 ## Rol de Claude (pedido explícito de Carlos — no negociable)
 
@@ -29,10 +55,12 @@ sesión, Claude debe:
 
 ## Protocolo de inicio de sesión
 
-1. Leer este archivo.
+1. Leer este archivo (incluido el ⚡Protocolo de F1).
 2. Leer `docs/registro-decisiones.md` (TODO lo decidido, con estado) y
    `docs/preguntas-abiertas.md` (TODO lo pendiente).
-3. Leer el/los documentos del sistema que se va a trabajar ese día.
+3. Leer el/los documentos del sistema que se va a trabajar ese día — en fase de
+   código: doc 24 (fase/gates), doc 22 (TDD) y el doc del sistema a
+   implementar, más el código OSIA correspondiente.
 4. Trabajar cuestionando (rol de arriba). Al cerrar: actualizar registro, preguntas
    abiertas y los docs tocados. **Los documentos son la fuente de verdad, no la memoria
    de la conversación.**
@@ -63,7 +91,7 @@ sesión, Claude debe:
 4. **Investigar el estándar de la industria antes de inventar** (netcode, balance,
    economía de MMO, editores de construcción… los grandes ya resolvieron mucho).
 
-## Reglas de la fase de diseño
+## Reglas de diseño (siguen vigentes en fase de código)
 
 - **Ninguna decisión es definitiva**, pero los cambios se REGISTRAN (no se borra
   histórico: se marca la decisión vieja como reemplazada y por cuál).
