@@ -1,0 +1,29 @@
+{
+  "name": "polyheim",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Polyheim Online — MMORPG de acción low-poly. Monorepo del juego: apps + packages + la biblia de diseño en docs/.",
+  "packageManager": "pnpm@10.27.0",
+  "engines": {
+    "node": ">=20 <23"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^20.17.10",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.1"
+  }
+}

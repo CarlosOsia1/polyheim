@@ -1,0 +1,119 @@
+/**
+ * Constantes compartidas del mundo y la red (S0.4-H1).
+ * Cliente y servidor DEBEN usar estas mismas para que la simulación coincida.
+ */
+
+export const PROTOCOL_VERSION = 9; // +9: sprint (Ctrl, estilo Minecraft) — el INPUT lleva un bit de sprint (F4)
+
+/**
+ * Versión del CONTRATO de atmósfera (clima/bioma difundido por el server), INDEPENDIENTE de
+ * PROTOCOL_VERSION para poder iterar el clima sin re-versionar todo el protocolo (S2-B3).
+ * Changelog:
+ *   v1: { biome, weather: { kind, intensity } }. La ESTACIÓN (S2-B1) se deriva del reloj en
+ *       cliente y servidor (determinista, como timeOfDay) → NO viaja en el cable, así que no
+ *       la versiona. Si algún día un campo del clima viaja por red, súbela y deja la nota.
+ */
+export const ATMOSPHERE_CONTRACT_VERSION = 1;
+
+/** Simulación autoritativa: tick fijo. */
+export const TICK_HZ = 20;
+export const TICK_MS = 1000 / TICK_HZ; // 50 ms
+export const MAX_CATCHUP_TICKS = 5; // límite de catch-up del acumulador
+
+/** Frecuencia de envío de estado (puede bajar bajo presión). */
+export const SEND_HZ = 20;
+
+/** Movimiento a pie (debe coincidir con el cliente). */
+export const MOVE_SPEED = 4.4; // m/s
+/** Aceleración hacia la velocidad objetivo (peso: 0→max en ~0.24 s; giro de 180° en ~0.5 s). */
+export const MOVE_ACCEL = 18; // m/s²
+/** Frenado al soltar el input (más fuerte que acelerar: peso perceptible sin sensación de hielo). */
+export const MOVE_BRAKE = 24; // m/s²
+/** Bajo esta rapidez sin input, la velocidad se fija a 0 (corta drift subnormal; deja dormir la entidad). */
+export const MOVE_STOP_EPS = 0.02; // m/s
+/**
+ * Sprint (estilo Minecraft): manteniendo Shift y avanzando, la velocidad objetivo se multiplica por
+ * esto. Para TODOS los jugadores, sin cooldown/cansancio/recarga. Server-authoritative: el bit de
+ * sprint viaja en el INPUT y el server aplica el MISMO multiplicador (no es un privilegio del cliente).
+ */
+export const SPRINT_MULTIPLIER = 1.6;
+/**
+ * Radio del claro-origen (Fase 0). Ya NO es un límite de movimiento (el mundo es infinito desde
+ * F4 S4.1): solo lo usa `safeSpawn`/`isSpawnClear` para elegir puntos de aparición DENTRO del claro.
+ */
+export const GROUND_RADIUS = 23.5;
+/**
+ * Pendiente MÁXIMA caminable (rad). Por encima, subir queda bloqueado: las montañas son frontera
+ * natural (y anti-cheat: el server valida con el mismo campo de altura). ~40°. Afinable con Carlos.
+ */
+export const MAX_WALKABLE_SLOPE = (40 * Math.PI) / 180;
+/**
+ * Semilla global del mundo por defecto (contrato cliente↔servidor). El server la lee de `WORLD_SEED`
+ * y la propaga en `WELCOME`; el cliente deriva de ella la altura del terreno (`@polyheim/terrain`).
+ */
+export const DEFAULT_WORLD_SEED = 1337;
+
+/** Anti-cheat / anti-flood de inputs (server-authoritative). */
+export const MAX_QUEUED_INPUTS = 120; // techo de la cola de inputs por entidad (descarta flood)
+export const MAX_INPUT_DT_S = 0.1; // dt máximo admitido por input (100 ms) — clampa teleport por dt inflado
+/**
+ * Anti speed-hack por TOKEN BUCKET de tiempo simulado (QA M5; reemplaza el presupuesto por tick).
+ * Cada tick la entidad gana `TICK · SIM_BANK_REFILL_RATE` segundos de crédito (cap abajo); `step()`
+ * procesa inputs EN ORDEN mientras alcance el crédito y DEJA el resto en cola (ackea SOLO lo
+ * procesado). Así: (1) un hitch/ráfaga TCP honesta (~0.3 s de inputs de golpe) NO se descarta —
+ * se difiere 1-2 ticks y la predicción del cliente coincide sin snap; (2) un tramposo que manda
+ * dt inflado sostenido queda acotado a ~1.05× tiempo real (antes sostenía 2×).
+ */
+export const SIM_BANK_CAP_S = 0.25; // absorbe ráfagas honestas (hitch de GC/tab) sin descartar
+export const SIM_BANK_REFILL_RATE = 1.05; // margen de reloj: jitter honesto no acumula retraso
+
+/** Instancias. */
+export const INSTANCE_CAPACITY = 12; // techo del hub en Fase 0
+
+/** AOI (interest management, docs/05 §5.3): entra a 40 m, sale a 45 m (histéresis). */
+export const AOI_ENTER_M = 40;
+export const AOI_EXIT_M = 45;
+/** Presupuesto de red objetivo por jugador/tick (docs/05 §5.4). */
+export const AOI_BUDGET_BYTES = 1500;
+
+/** Salud de conexión (alineado a docs/05 §2.2: ping 5s, timeout 15s, gracia 30s). */
+export const PING_INTERVAL_MS = 5000; // heartbeat WS: cada cuánto se hace ping
+export const CONNECTION_TIMEOUT_MS = 15000; // sin señal del cliente por este tiempo → terminar (3 pings)
+export const HELLO_TIMEOUT_MS = 5000; // un socket sin HELLO válido en este plazo se cierra (anti recurso/auth)
+export const RECONNECT_GRACE_MS = 30000; // la entidad se conserva tras una caída para permitir resume
+
+/** Tope de tamaño del payload de signaling de voz (SDP/ICE) — anti amplificación/DoS. */
+export const MAX_VOICE_PAYLOAD_BYTES = 16384;
+
+/** Id del mundo compartido por defecto (F1). Contrato cliente↔servidor (no repetir el literal). */
+export const DEFAULT_WORLD_ID = 'polyheim';
+
+/**
+ * Claves de sessionStorage (POR PESTAÑA) que el cliente del mundo usa para re-adoptar su entidad
+ * tras un reload (resume token) y conservar su handle anónimo. Centralizadas para que cualquier
+ * módulo (debug, tests) use las mismas, no literales sueltos.
+ */
+export const RESUME_TOKEN_STORAGE_KEY = 'polyheim.resumeToken';
+export const HANDLE_STORAGE_KEY = 'polyheim.handle';
+
+/**
+ * World ticket (JWT HS256 efímero, docs/05 §2.1). Contrato CRUZADO: lo FIRMA apps/api y lo
+ * VERIFICA world-server, así que estos valores DEBEN vivir una sola vez (si se desincronizan,
+ * los tickets se rechazan en silencio).
+ */
+export const WORLD_TICKET_TTL_S = 60;
+export const WORLD_TICKET_TTL_MS = WORLD_TICKET_TTL_S * 1000;
+/** Secreto de DEV — fallback compartido entre emisor y verificador. En prod va por env. */
+export const DEV_WORLD_TICKET_SECRET = 'osia-dev-ticket-secret-change-me';
+/** Longitud mínima del secreto en producción (anti fuerza bruta del HS256). */
+export const WORLD_TICKET_MIN_SECRET_LEN = 32;
+
+/** Claims firmados en el world ticket. */
+export type WorldTicketClaims = {
+  handle: string;
+  worldId: string;
+  /** Cuenta del residente (Fase 1; ausente en el self-issue anónimo de Fase 0). */
+  accountId?: string;
+  /** Acento del pasaporte (S1.8-H2): viaja en el ticket para que el world-server lo difunda sin DB. */
+  accentColor?: string;
+};

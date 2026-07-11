@@ -21,9 +21,13 @@
    (protocolo/movimiento/net) · `apps/world-server` y `apps/world-client`
    (estructura de referencia). Regla G3: extraer lo PURO; apps nuevas y
    limpias (sin el código social/vestíbulo de OSIA).
-3. **Estructura propuesta 🟡 (confirmar con Carlos al arrancar S4):** este
-   repo se vuelve el monorepo del juego — `apps/game-client`,
-   `apps/game-server`, `packages/*` extraídos, conviviendo con `docs/`.
+3. **Estructura CONFIRMADA y EN PIE (D105/D106/D107, S4):** este repo ES el
+   monorepo del juego — `apps/game-client` (Vite+React+R3F; Electron pendiente
+   en F1), `apps/game-server` (Node+ws, 20 Hz autoritativo), `packages/`
+   (`atmosphere`, `terrain`, `shared`) extraídos de OSIA y verificados bit a
+   bit (golden tests), conviviendo con `docs/`. Correr: `pnpm dev` en cada app
+   (server :2567, cliente :5173). Verificar: `pnpm typecheck && pnpm test` en
+   la raíz + `pnpm verify` en game-server (protocolo E2E).
 4. **Los presupuestos del doc 22 §10 rigen desde la primera línea** (60 fps
    en el PC objetivo G4, determinismo bit a bit con tests dorados, «un
    presupuesto roto detiene la feature, no al revés»).

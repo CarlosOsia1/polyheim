@@ -1,0 +1,28 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "ui": "stream",
+  "globalDependencies": [".env", "tsconfig.base.json"],
+  // Env que entra al hash de caché: un build cacheado con env distinto (p. ej. URL del
+  // world-server) serviría un bundle apuntando al WS/API equivocado. Incluir los prefijos
+  // del juego hace que un cambio de entorno invalide la caché (correctitud > hit-rate).
+  "globalEnv": ["NODE_ENV", "WORLD_*", "VITE_*"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "dependsOn": ["^build"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build"]
+    },
+    "test": {
+      "dependsOn": ["^build"]
+    }
+  }
+}

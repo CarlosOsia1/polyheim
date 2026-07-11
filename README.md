@@ -2,8 +2,19 @@
 
 > MMORPG de acción low-poly por pisos, heredero visual y atmosférico de **El Mundo** de OSIA
 > (el prototipo que valida la tecnología vive en `d:\Workspace\OSIA`).
-> **Fase actual: DISEÑO Y DOCUMENTACIÓN. No se escribe código de juego todavía.**
-> (Carpeta `likesao` = ruta histórica; renombrar a `polyheim` fuera de sesión.)
+> **Fase actual: F1 — FUNDACIONES DE CÓDIGO (D104).** La biblia está completa (27/27);
+> este repo es ahora el **monorepo del juego**: `apps/` + `packages/` + `docs/` (D105).
+
+## El monorepo (desde S4)
+
+- `packages/atmosphere` — motor de cielo/clima/estaciones (puro, extraído del prototipo).
+- `packages/terrain` — generación procedural determinista (pura; golden tests bit-exactos).
+- `packages/shared` — contrato de red (protocolo binario v9) + movimiento compartido.
+- `apps/game-server` — servidor autoritativo (Node + ws, tick 20 Hz, AOI). `pnpm dev` → :2567.
+- `apps/game-client` — cliente Vite + React + R3F (WebGPU→WebGL2). `pnpm dev` → :5173.
+- Toolchain: pnpm workspaces + turbo + TypeScript. `pnpm install && pnpm test` en la raíz;
+  `pnpm verify` en game-server (protocolo E2E). Electron: pendiente en F1 (D106).
+- **Gate de paridad (D104):** OSIA y Polyheim lado a lado deben sentirse el mismo mundo.
 
 ## Qué es esto
 

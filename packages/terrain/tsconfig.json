@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // typecheck-only: @polyheim/terrain se consume como src (main=src/index.ts), su dist NO se usa.
+    // Además importa @polyheim/atmosphere (otro paquete src), que con outDir+rootDir rompería TS6059.
+    // Mismo patrón que @polyheim/shared / apps/world-server.
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["src"]
+}

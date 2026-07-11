@@ -1,0 +1,48 @@
+import WorldCanvas from './world/WorldCanvas';
+import PerfHUD from './world/PerfHUD';
+import { useNetState } from './net/useNet';
+
+/** Chip discreto de estado de conexión (herramienta de F1, no el HUD del juego — doc 19). */
+function NetChip() {
+  const { status, count } = useNetState();
+  const label =
+    status === 'connected'
+      ? `en línea · ${count}`
+      : status === 'connecting' || status === 'reconnecting'
+        ? 'conectando…'
+        : 'sin conexión';
+  const color = status === 'connected' ? '#cbb89a' : '#c0564f';
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        bottom: 16,
+        left: 16,
+        padding: '4px 10px',
+        borderRadius: 999,
+        font: '12px/1.4 system-ui, sans-serif',
+        color: '#f5f1e8',
+        background: 'rgba(10, 9, 7, 0.6)',
+        border: `1px solid ${color}55`,
+        pointerEvents: 'none',
+        userSelect: 'none',
+      }}
+    >
+      {label}
+    </div>
+  );
+}
+
+/**
+ * App del cliente F1: el mundo a pantalla completa + overlays de dev (perf, conexión).
+ * El HUD real del juego (brújula, mapa que se dibuja, HUD que respira) llega con el doc 19.
+ */
+export default function App() {
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      <WorldCanvas />
+      <PerfHUD />
+      <NetChip />
+    </div>
+  );
+}

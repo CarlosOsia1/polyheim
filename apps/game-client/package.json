@@ -1,0 +1,31 @@
+{
+  "name": "@polyheim/game-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "test": "tsx src/world/weatherConfigLint.test.ts && tsx src/world/chunks/chunkGeometry.test.ts && tsx src/world/chunks/clipmap.test.ts && tsx src/world/chunks/TerrainManager.test.ts && tsx src/world/originScatter.test.ts && tsx src/world/chunks/scatterPlacement.test.ts && tsx src/world/chunks/grassPlacement.test.ts && tsx src/world/scatter/windMath.test.ts && tsx src/world/biomeSky.test.ts && tsx src/world/flight.test.ts && tsx src/world/zoom.test.ts"
+  },
+  "dependencies": {
+    "@polyheim/atmosphere": "workspace:*",
+    "@polyheim/shared": "workspace:*",
+    "@polyheim/terrain": "workspace:*",
+    "@react-three/drei": "^10.0.6",
+    "@react-three/fiber": "^9.1.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "^0.184.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.12",
+    "@types/react-dom": "^19.0.4",
+    "@types/three": "^0.184.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.7"
+  }
+}

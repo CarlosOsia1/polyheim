@@ -32,6 +32,22 @@
 - ~~✅ **P-T5. Región inicial** — RESUELTA (→ G6): NA-Este/Miami única al
   lanzamiento (Colombia ~50–80 ms); multi-región post-v1 si la población paga.~~
 - 🟢 **P-T6. Costos de infraestructura aceptables/mes.**
+- ~~✅ **P-T7. Framework de la app cliente** — RESUELTA: **Vite + React + R3F +
+  Electron** (recomendación de Claude aprobada por Carlos; → D106). Electron se
+  cablea más adelante en F1.~~
+- 🟠 **P-T8. Pulido de LOD/streaming (tier-2 del parpadeo, → D109).** Confirmados
+  por simulación, no aplicados (mayor cambio; son «pop»/«stutter», no el «blink»
+  ya resuelto): (a) **TERR-02** — geomorphing o crossfade dithered en la promoción
+  de tiles del terreno (el pop de silueta/sombreado cada ~8 s al caminar); (b)
+  **SCT-4** — rebuild INCREMENTAL del ScatterManager (hoy re-hornea los 6 pools
+  completos a cada cruce de chunk = hitch de 10-17 ms; rangos de slot estables por
+  chunk). Decidir cuándo (¿tras el gate de paridad, con fps medidos en G4?).
+- 🟢 **P-T9. Robustez latente de streaming (→ D109).** Sin urgencia (hoy no
+  disparan): (a) presupuesto de pool priorizado por DISTANCIA en scatter/pasto
+  (el descarte por orden de inserción tiraría el frente de marcha si desbordara)
+  + test dorado que ate CAPACITY a la densidad del catálogo; (b) **RD-3** —
+  shadow-camera del sol anclada al jugador (hoy al origen: no hay sombras de sol
+  fuera del claro), decidir si la paridad con OSIA lo exige.
 
 ## Mundo y pisos
 

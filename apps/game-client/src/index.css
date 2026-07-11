@@ -1,0 +1,14 @@
+/* Base mínima del cliente F1: el juego ES el canvas (pantalla completa, sin scroll). */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  background: #14120f; /* fondo ónix del mundo (paridad con el prototipo) */
+}
