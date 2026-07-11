@@ -55,7 +55,7 @@ números de balance).
 | [16 PvP y duelos](docs/16-pvp-duelos.md) | Duelo a 1 HP en cualquier exterior, UN solo balance PvE (D96) | ✍ Base aprobada S3 |
 | [17 Inventario, objetos y loot](docs/17-inventario-objetos-loot.md) | Rarezas suaves, «las armas no son loot», tablas de 4 líneas, pity oculto (D87–D88) | ✍ Base aprobada S3 |
 | [18 Crafting](docs/18-crafting.md) | Nodos deterministas, recolección directa, recetas v1, taller público (D89) | ✍ Base aprobada S3 |
-| [19 UI/UX](docs/19-ui-ux.md) | Interfaz, HUD, controles | 🟡 Esqueleto |
+| [19 UI/UX](docs/19-ui-ux.md) | HUD que respira, mapa que se dibuja (sin radar), daño discreto, sin mando v1, onboarding hacer-no-leer (D98) | ✍ Base aprobada S3 |
 | [20 Sonido y música](docs/20-sonido-musica.md) | Paisaje sonoro, música | 🟡 Esqueleto |
 | [21 Arte y atmósfera visual](docs/21-arte-y-atmosfera-visual.md) | Art Bible — herencia de El Mundo | 🟡 Esqueleto |
 | [22 Arquitectura técnica](docs/22-arquitectura-tecnica.md) | TDD — stack, red, servidor | 🟡 Esqueleto |
@@ -141,15 +141,19 @@ CUÁDRUPLE hito de sesión: jefe + layout + misterio + progresión.
   anti-lag corre temprano sin bloquear el combate); **anti-alcance explícito**
   (~20 NO-features vinculantes); sin fechas por honestidad.
 
+- **19-UI/UX** (D98): brújula + mapa que se dibuja (sin radar jamás) · daño
+  discreto con toggle · HUD que respira · sin mando en v1 · onboarding
+  hacer-no-leer (el anillo A1 es el tutorial) · mute de una pulsación ·
+  accesibilidad no opcional.
+
 **Candidatos para la próxima sesión (en orden recomendado):**
-1. **19-UI/UX** (HUD de combate, estrellas D35, medidores de arma, el editor de
-   2 capas, el mute de una pulsación que doc 15 exige) — o **22-TDD** (ratificar
-   G1/G2, AOI, P-T4/P-T5, el pipeline D78/D82 en detalle técnico).
-2. **Recalibración D91 en el doc 05**: pendientes nv 11+ y fórmulas de mob para
-   la nueva escala (vive en F4 del roadmap — no bloquea la slice).
-3. Deudas menores: P-C7 (stagger/super-armor), 03/04 (consolidación procedural/
-   biomas con lo validado del prototipo), verificación externa de shurikens/
-   lanza, pase de escritura de NPCs (~70 líneas), P-I4 (rating).
+1. **22-TDD** (ratificar G1/G2, AOI/concurrencia P-T4, región P-T5, el pipeline
+   D78/D82 en detalle, la regla del HUD-antes-del-ataque que D98 exige).
+2. **03/04** (consolidación procedural/biomas con lo validado del prototipo +
+   D92 estaciones) y **21-Arte** (Art Bible: gamut, los 16 glifos del doc 25,
+   piedra de umbral, siluetas de especies).
+3. Deudas menores: recalibración D91 (F4), P-C7 (super-armor), 20-Sonido,
+   23-Anticheat, pase de escritura de NPCs (~70 líneas), P-I4 (rating).
 
 Deuda visible: el `git commit`/`push` del cierre de S3 (lo hace Carlos — el
 commit `554ac60` cubrió hasta crafting; quedan el bloque de mundo D90–D93 y
