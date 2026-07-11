@@ -32,8 +32,8 @@ números de balance).
 | [02 Mundo y pisos](docs/02-mundo-y-pisos.md) | Los 5 reinos de v1 tematizados (Cumbres, Cenizo), 10 niveles/piso cap 50, nunca clima perpetuo (D90–D93) | ✍ Consolidado S3 |
 | [🗺 Piso 1 «Reino Verde»](docs/mundo/piso-01-reino-verde.md) | **Primer layout completo** (Albor, la Senda, el Cubil, el portal) | ✅ Aprobado por Carlos |
 | [🏘 P1 Asentamientos y POIs](docs/mundo/piso-01-asentamientos-y-pois.md) | Albor por dentro, 17 NPCs canónicos, ~330 parcelas, 9 POIs menores (D67–D69) | ✅ Aprobado por Carlos |
-| [03 Generación procedural](docs/03-generacion-procedural.md) | Semillas, terreno, 2 capas | 🟡 Esqueleto |
-| [04 Biomas, clima y atmósfera](docs/04-biomas-clima-atmosfera.md) | Biomas, estaciones, día/noche | 🟡 Esqueleto |
+| [03 Generación procedural](docs/03-generacion-procedural.md) | Semilla-madre, máscara circular, hidrología semi-manual, pipeline de stamps (D99) | ✍ Base aprobada S3 |
+| [04 Biomas, clima y atmósfera](docs/04-biomas-clima-atmosfera.md) | Clima OSIA tal cual (escaso/ceremonioso), «afecta lo natural, no stats», estaciones por semana real, biomas P1 (D100) | ✍ Base aprobada S3 |
 | [05 Combate](docs/05-combate.md) | Núcleo de combate + **números base v0.4** (fórmula, estamina, parry, bestiario) | ✍ Base numérica aprobada |
 | [06 Armas](docs/06-armas.md) | Filosofía MOBA, kits, roster + [método héroe→arma](docs/armas/metodo.md) y [catálogo de 50 héroes](docs/armas/catalogo-ml.md) | ✍ Roster v1 decidido |
 | [⚔ Arco «Cuerdaluna»](docs/armas/arco.md) | **Primera ficha de arma completa** (kit, frames, maestría, balance) — LA plantilla | ✅ Aprobada por Carlos |
@@ -57,7 +57,7 @@ números de balance).
 | [18 Crafting](docs/18-crafting.md) | Nodos deterministas, recolección directa, recetas v1, taller público (D89) | ✍ Base aprobada S3 |
 | [19 UI/UX](docs/19-ui-ux.md) | HUD que respira, mapa que se dibuja (sin radar), daño discreto, sin mando v1, onboarding hacer-no-leer (D98) | ✍ Base aprobada S3 |
 | [20 Sonido y música](docs/20-sonido-musica.md) | Paisaje sonoro, música | 🟡 Esqueleto |
-| [21 Arte y atmósfera visual](docs/21-arte-y-atmosfera-visual.md) | Art Bible — herencia de El Mundo | 🟡 Esqueleto |
+| [21 Arte y atmósfera visual](docs/21-arte-y-atmosfera-visual.md) | Art Bible: avatares ligeros, VFX contenidos, telegrafía visual, glifos, acentos por reino (D101) | ✍ Base aprobada S3 |
 | [22 Arquitectura técnica](docs/22-arquitectura-tecnica.md) | TDD: 150–250/piso + canales, NA-Este, G1/G2 ratificadas, presupuestos no negociables (G5–G6) | ✍ Base aprobada S3 |
 | [23 Seguridad y anticheat](docs/23-seguridad-anticheat.md) | Server-authoritative, abuso | 🟡 Esqueleto |
 | [24 Roadmap y alcance](docs/24-roadmap-y-alcance.md) | Fases F0–F6 con gates medibles, slice = Espada+Arco+Hacha, banco de construcción paralelo, anti-alcance (D97) | ✍ Base aprobada S3 |
@@ -151,14 +151,20 @@ CUÁDRUPLE hito de sesión: jefe + layout + misterio + progresión.
   dormidas · persistencia (el mundo NO se persiste: se regenera, G2) · voz P2P
   con gating AOI → SFU post-v1 · presupuestos no negociables (§10).
 
+- **03/04/21 cerrados** (D99–D101): semilla-madre + stamps + hidrología
+  semi-manual · el clima de OSIA TAL CUAL («afecta lo natural, no stats», con
+  la regla técnica niebla→AOI) · estaciones por semana real · Art Bible
+  (avatares ligeros, VFX que nunca tapan telegraphs, el código
+  frío=parreable/ámbar=no).
+
 **Candidatos para la próxima sesión (en orden recomendado):**
-1. **03/04** (consolidación procedural/biomas con lo validado del prototipo +
-   D92 estaciones) y **21-Arte** (Art Bible: gamut, los 16 glifos del doc 25,
-   piedra de umbral, siluetas de especies).
-2. **20-Sonido** y **23-Anticheat** (los dos últimos esqueletos; 23 ya tiene
-   mucho sembrado: velado D79, logs D75/D79, reportes D95, anti-dupe §6 doc 22).
-3. Deudas menores: recalibración D91 (F4), P-C7 (super-armor), pase de
-   escritura de NPCs (~70 líneas), P-I4 (rating/público objetivo).
+1. **20-Sonido** y **23-Anticheat** — los DOS ÚLTIMOS esqueletos de la biblia
+   (23 ya tiene mucho sembrado: velado D79, logs D75/D79, reportes D95,
+   anti-dupe doc 22 §6; 20 hereda el AmbientEngine y ahora la lluvia-que-tapa-
+   pasos de D100 le exige diseño de audio-como-información).
+2. Deudas menores: recalibración D91 (F4), P-C7 (super-armor), pase de
+   escritura de NPCs (~70 líneas), P-I4 (rating/público objetivo), contenidos
+   🟡 (glifos, biomas P2+, recetas, criterios M10).
 
 Deuda visible: el `git commit`/`push` del cierre de S3 (lo hace Carlos — el
 commit `554ac60` cubrió hasta crafting; quedan el bloque de mundo D90–D93 y
