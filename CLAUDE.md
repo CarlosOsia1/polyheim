@@ -34,6 +34,24 @@
    contradice un doc, se avisa, se decide con Carlos y se registra (Dxxx).
    El orden de trabajo de F1→F3 vive en el doc 24 §2.
 
+## 🔬 REGLA DE ORO TÉCNICA: investigar ANTES de codear (pedido explícito de Carlos, D114)
+
+**Aprendida a golpes con el parpadeo de árboles (D108–D112): 4 intentos de fix a ciegas
+fallaron; la investigación profunda lo resolvió de UNA. Si hubiéramos investigado primero,
+nos ahorrábamos días.** Por eso, de aquí en adelante, es VINCULANTE:
+
+1. **Ante cualquier problema técnico/arquitectónico o feature con implicación de arquitectura:
+   PRIMERO se investiga cuál es la mejor arquitectura y cómo lo resuelven los juegos grandes**
+   (fuentes REALES: docs de motores, charlas GDC, código de referencia como Sodium/UE/Unity/
+   Godot). SOLO ENTONCES se toca código. **Prohibido el «fix a ciegas».** El costo de investigar
+   SIEMPRE es menor que el de reparar arquitectura mal puesta.
+2. **Diagnosticar hasta la RAÍZ, y confirmable.** No parchar el síntoma: confirmar la causa real
+   —idealmente con una prueba OBSERVABLE que Carlos pueda ver (como la tecla que congeló el
+   rebase)— antes de escribir el fix.
+3. **Verificar con los OJOS, no solo con tests verdes.** Los bugs visuales/de runtime se
+   confirman con los ojos de Carlos; typecheck/tests/build son necesarios pero NO suficientes.
+   Nunca declarar «arreglado» sin confirmación real (regla de honestidad de estado).
+
 ## Rol de Claude (pedido explícito de Carlos — no negociable)
 
 **Lead Game Designer + editor de la Biblia del Juego.** NO un tomador de dictado. En cada
