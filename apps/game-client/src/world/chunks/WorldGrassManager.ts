@@ -5,12 +5,16 @@ import { createGrassMaterial } from '../scatter/scatterMaterial';
 import { placeGrassInto, type GrassBlade } from './grassPlacement';
 
 /**
- * WorldGrassManager (S4.2-H4b) — el CÉSPED del mundo entero: reusa la brizna low-poly del pasto del CLARO
- * (cono de 3 caras) y la siembra por bioma alrededor del jugador, con el MISMO fade en GPU (se encoge hacia
- * el suelo por distancia a la cámara) y el MISMO tinte de estación 'grass' (que en otoño se apaga a oliva,
- * no copia el naranja del follaje — pedido de Carlos). 1 InstancedMesh = 1 draw call (§7). Detalle CERCANO:
- * densidad alta pero fade corto (~26→40 m) → radio de streaming pequeño; los que entran/salen del radio ya
- * son invisibles → sin pop. Vive FUERA de React; `dispose()` disciplinado.
+ * WorldGrassManager (S4.2-H4b · reescrito S5 a STREAMING INCREMENTAL, D112) — el CÉSPED del mundo entero:
+ * reusa la brizna low-poly del pasto del claro (cono de 3 caras), la siembra por bioma alrededor del jugador
+ * con el MISMO fade en GPU (se encoge hacia el suelo por distancia) y el MISMO tinte de estación 'grass'.
+ * 1 InstancedMesh = 1 draw call (§7). Detalle CERCANO: densidad alta pero fade corto (~26→40 m).
+ *
+ * INCREMENTAL, como el bosque (misma causa raíz, D112): cada chunk escribe sus briznas en un RANGO de slots
+ * propio UNA vez al cargar (sub-asignador free-list); al descargar, esos slots se DEGENERAN (escala 0) y el
+ * rango vuelve a la lista libre. Solo el chunk que entra/sale se escribe, con SUBIDA PARCIAL a GPU
+ * (`addUpdateRange`) → caminar por chunks cargados no toca la GPU (antes re-horneaba el pasto entero cada
+ * 64 m = hitch). El color de estación es un UNIFORM (no per-instancia) → cambiarlo es instantáneo.
  */
 
 const LOAD_RADIUS = 1; // chunks: cobertura garantizada ~64 m ≥ fade END (40 m) → sin pop
@@ -20,14 +24,24 @@ const FADE_START = 26;
 const FADE_END = 40;
 const MAX_BUILDS_PER_UPDATE = 4;
 
+/** Un tramo LIBRE de slots (sub-asignador), ordenado por `start` y coalescido. */
+type FreeSpan = { start: number; len: number };
+/** Un chunk cargado: el rango [start, start+len) que ocupa. */
+type LoadedChunk = { start: number; len: number };
+
 export class WorldGrassManager {
   private readonly group = new THREE.Group();
   private readonly mesh: THREE.InstancedMesh;
   private readonly setGrassTint: (grass: RGB) => void;
   private readonly originAttr: THREE.InstancedBufferAttribute;
-  private readonly tileCache = new Map<string, GrassBlade[]>();
-  private seed: number;
+  private readonly loaded = new Map<string, LoadedChunk>();
+  private readonly free: FreeSpan[] = [];
+  private top = 0;
+  private live = 0;
   private overflowed = false;
+  private seed: number;
+  private centerX = 0;
+  private centerZ = 0;
   private readonly _m = new THREE.Matrix4();
   private readonly _p = new THREE.Vector3();
   private readonly _q = new THREE.Quaternion();
@@ -44,8 +58,7 @@ export class WorldGrassManager {
     this.originAttr = new THREE.InstancedBufferAttribute(originData, 3);
     geo.setAttribute('instOrigin', this.originAttr);
 
-    // Material desde la FÁBRICA ÚNICA (color de estación + viento + fade): la MISMA del claro. El pasto
-    // ahora se MECE con el viento (antes quieto), con el mismo desfase por posición del mundo.
+    // Material desde la FÁBRICA ÚNICA (color de estación uniforme + viento + fade): la MISMA del claro.
     const { material, setSeasonTint } = createGrassMaterial({ fadeStart: FADE_START, fadeEnd: FADE_END });
     this.setGrassTint = setSeasonTint;
 
@@ -57,9 +70,115 @@ export class WorldGrassManager {
     scene.add(this.group);
   }
 
-  /** Tinte de estación 'grass' (rgb sRGB 0..1). La fórmula vive en la fábrica (fuente única). */
+  /** Tinte de estación 'grass' (rgb sRGB 0..1) — uniform del material (instantáneo, no per-instancia). */
   setSeasonTint(grass: RGB): void {
     this.setGrassTint(grass);
+  }
+
+  // ---------- Sub-asignador de slots (free-list) — idéntico en espíritu al del ScatterManager ----------
+
+  private allocRange(k: number): number {
+    let best = -1;
+    let bestLen = Infinity;
+    for (let i = 0; i < this.free.length; i++) {
+      const len = this.free[i]!.len;
+      if (len >= k && len < bestLen) {
+        best = i;
+        bestLen = len;
+      }
+    }
+    if (best >= 0) {
+      const span = this.free[best]!;
+      const start = span.start;
+      if (span.len === k) this.free.splice(best, 1);
+      else {
+        span.start += k;
+        span.len -= k;
+      }
+      return start;
+    }
+    if (this.top + k <= CAPACITY) {
+      const start = this.top;
+      this.top += k;
+      this.mesh.count = this.top;
+      return start;
+    }
+    return -1;
+  }
+
+  private freeRange(start: number, len: number): void {
+    let i = 0;
+    while (i < this.free.length && this.free[i]!.start < start) i++;
+    this.free.splice(i, 0, { start, len });
+    let j = Math.max(0, i - 1);
+    while (j + 1 < this.free.length) {
+      const a = this.free[j]!;
+      const b = this.free[j + 1]!;
+      if (a.start + a.len === b.start) {
+        a.len += b.len;
+        this.free.splice(j + 1, 1);
+      } else j++;
+    }
+    const last = this.free[this.free.length - 1];
+    if (last && last.start + last.len === this.top) {
+      this.top = last.start;
+      this.free.pop();
+      this.mesh.count = this.top;
+    }
+  }
+
+  private writeBlade(i: number, b: GrassBlade): void {
+    // Coord ABSOLUTA del piso (D112): sin floating-origin; Three hace el camera-relative en fp64 (modelView).
+    this._p.set(b.x, b.y, b.z);
+    this._q.setFromEuler(this._e.set(b.tiltX, b.rotY, b.tiltZ));
+    this._s.setScalar(b.scale);
+    this.mesh.setMatrixAt(i, this._m.compose(this._p, this._q, this._s));
+    this.originAttr.array[i * 3] = b.x;
+    this.originAttr.array[i * 3 + 1] = b.y;
+    this.originAttr.array[i * 3 + 2] = b.z;
+  }
+
+  private degenerate(i: number): void {
+    this._p.set(0, 0, 0);
+    this._q.identity();
+    this._s.setScalar(0);
+    this.mesh.setMatrixAt(i, this._m.compose(this._p, this._q, this._s));
+  }
+
+  private loadChunk(key: string, cx: number, cz: number): boolean {
+    const blades: GrassBlade[] = [];
+    placeGrassInto(blades, this.seed, cx, cz);
+    if (blades.length === 0) {
+      this.loaded.set(key, { start: 0, len: 0 });
+      return false;
+    }
+    const start = this.allocRange(blades.length);
+    if (start < 0) {
+      if (!this.overflowed) {
+        this.overflowed = true;
+        console.warn(`[grass] pool lleno (${CAPACITY}); no cabe un chunk cercano`);
+      }
+      this.loaded.set(key, { start: 0, len: 0 });
+      return false;
+    }
+    for (let k = 0; k < blades.length; k++) this.writeBlade(start + k, blades[k]!);
+    this.live += blades.length;
+    this.mesh.instanceMatrix.addUpdateRange(start * 16, blades.length * 16);
+    this.originAttr.addUpdateRange(start * 3, blades.length * 3);
+    this.loaded.set(key, { start, len: blades.length });
+    return true;
+  }
+
+  private unloadChunk(key: string): boolean {
+    const chunk = this.loaded.get(key);
+    if (!chunk) return false;
+    this.loaded.delete(key);
+    if (chunk.len === 0) return false;
+    for (let k = 0; k < chunk.len; k++) this.degenerate(chunk.start + k);
+    this.mesh.instanceMatrix.addUpdateRange(chunk.start * 16, chunk.len * 16);
+    this.live -= chunk.len;
+    this.freeRange(chunk.start, chunk.len);
+    return true;
   }
 
   private static parseKey(k: string): [number, number] {
@@ -67,22 +186,29 @@ export class WorldGrassManager {
     return [Number(k.slice(0, c)), Number(k.slice(c + 1))];
   }
 
+  private keyDist(cx: number, cz: number): number {
+    const dx = (cx + 0.5) * CHUNK_SIZE - this.centerX;
+    const dz = (cz + 0.5) * CHUNK_SIZE - this.centerZ;
+    return dx * dx + dz * dz;
+  }
+
   update(px: number, pz: number, seed: number): void {
+    this.centerX = px;
+    this.centerZ = pz;
+
     if (seed !== this.seed) {
       this.seed = seed;
-      this.tileCache.clear();
-      this.rebuild();
+      for (const key of [...this.loaded.keys()]) this.unloadChunk(key);
+      this.mesh.instanceMatrix.needsUpdate = true;
     }
+
     const pcx = Math.floor(px / CHUNK_SIZE);
     const pcz = Math.floor(pz / CHUNK_SIZE);
-    let dirty = false;
 
-    for (const key of this.tileCache.keys()) {
+    let touched = false;
+    for (const key of [...this.loaded.keys()]) {
       const [cx, cz] = WorldGrassManager.parseKey(key);
-      if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > KEEP_RADIUS) {
-        this.tileCache.delete(key);
-        dirty = true;
-      }
+      if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > KEEP_RADIUS) touched = this.unloadChunk(key) || touched;
     }
 
     const pending: { cx: number; cz: number; key: string; dist: number }[] = [];
@@ -91,50 +217,24 @@ export class WorldGrassManager {
         const cx = pcx + dx;
         const cz = pcz + dz;
         const key = `${cx},${cz}`;
-        if (this.tileCache.has(key)) continue;
-        pending.push({ cx, cz, key, dist: Math.hypot((cx + 0.5) * CHUNK_SIZE - px, (cz + 0.5) * CHUNK_SIZE - pz) });
+        if (this.loaded.has(key)) continue;
+        pending.push({ cx, cz, key, dist: this.keyDist(cx, cz) });
       }
     }
     pending.sort((a, b) => a.dist - b.dist);
     for (let i = 0; i < pending.length && i < MAX_BUILDS_PER_UPDATE; i++) {
       const p = pending[i]!;
-      const items: GrassBlade[] = [];
-      placeGrassInto(items, this.seed, p.cx, p.cz);
-      this.tileCache.set(p.key, items);
-      dirty = true;
+      touched = this.loadChunk(p.key, p.cx, p.cz) || touched;
     }
 
-    if (dirty) this.rebuild();
-  }
-
-  private rebuild(): void {
-    let n = 0;
-    for (const items of this.tileCache.values()) {
-      for (const b of items) {
-        if (n >= CAPACITY) {
-          if (!this.overflowed) {
-            this.overflowed = true;
-            console.warn(`[grass] pool lleno (${CAPACITY}); se recortan briznas lejanas`);
-          }
-          break;
-        }
-        this._p.set(b.x, b.y, b.z);
-        this._q.setFromEuler(this._e.set(b.tiltX, b.rotY, b.tiltZ));
-        this._s.setScalar(b.scale);
-        this.mesh.setMatrixAt(n, this._m.compose(this._p, this._q, this._s));
-        this.originAttr.array[n * 3] = b.x;
-        this.originAttr.array[n * 3 + 1] = b.y;
-        this.originAttr.array[n * 3 + 2] = b.z;
-        n++;
-      }
+    if (touched) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      this.originAttr.needsUpdate = true;
     }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.originAttr.needsUpdate = true;
   }
 
   get instanceCount(): number {
-    return this.mesh.count;
+    return this.live;
   }
 
   dispose(): void {
@@ -143,6 +243,6 @@ export class WorldGrassManager {
     (this.mesh.material as THREE.Material).dispose();
     this.mesh.dispose();
     this.group.parent?.remove(this.group);
-    this.tileCache.clear();
+    this.loaded.clear();
   }
 }

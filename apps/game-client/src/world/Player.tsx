@@ -242,9 +242,15 @@ export default function Player() {
       sendAccum.current = 0;
     }
 
+    // Posición ABSOLUTA de mundo a renderizar (fp64). La SIMULACIÓN y el RENDER viven ambos en absoluto
+    // (D112 — sin floating-origin): el avatar se dibuja en su coord de mundo y Three lo lleva camera-relative
+    // por su modelView fp64. `g.position` ES la posición absoluta.
+    let absX = 0;
+    let absY = 0;
+    let absZ = 0;
     if (god) {
       // --- MODO GOD (creativo LOCAL): el jugador se simula en el cliente, desacoplado del server ---
-      // Al ENTRAR a god, se siembra el estado local desde la posición/velocidad que se renderizan ahora.
+      // Al ENTRAR a god, se siembra el estado local desde la posición renderizada AHORA (= absoluta).
       if (!wasGod.current) {
         local.x = g.position.x;
         local.y = g.position.y;
@@ -275,7 +281,9 @@ export default function Player() {
         applyMovement(local, inputScratch, dt, obstaclesAround(net.worldSeed, local.x, local.z), sampler);
         local.y = surfaceHeightAt(net.worldSeed, local.x, local.z);
       }
-      g.position.set(local.x, local.y, local.z);
+      absX = local.x;
+      absY = local.y;
+      absZ = local.z;
       preview.vx = local.vx;
       preview.vz = local.vz;
     } else {
@@ -304,12 +312,13 @@ export default function Player() {
           inputScratch.sprint = sprint;
           applyMovement(preview, inputScratch, sendAccum.current, obstaclesAround(net.worldSeed, preview.x, preview.z), sampler);
         }
-        g.position.x = preview.x;
-        g.position.z = preview.z;
+        absX = preview.x;
+        absZ = preview.z;
       } else {
         // Sin servidor todavía: dead-reckoning local por frame (misma función pura). Corre TAMBIÉN
         // sin input: con peso, al soltar las teclas hay que seguir frenando (la velocidad persiste
         // en `recon` entre frames; quieto y sin inercia, applyMovement es un no-op barato).
+        // g.position ES la coord absoluta (D112 — sin floating-origin).
         recon.x = g.position.x;
         recon.z = g.position.z;
         // Velocidad desde `preview` (lo último RENDERIZADO, que sí se escribe en modo god): sin esto,
@@ -322,22 +331,27 @@ export default function Player() {
         inputScratch.yaw = yaw.current;
         inputScratch.sprint = sprint;
         applyMovement(recon, inputScratch, dt, obstaclesAround(net.worldSeed, recon.x, recon.z), sampler);
-        g.position.x = recon.x;
-        g.position.z = recon.z;
+        absX = recon.x;
+        absZ = recon.z;
         preview.vx = recon.vx;
         preview.vz = recon.vz;
       }
-      // Posado sobre el relieve procedural (F4 S4.1): la altura se DERIVA de (x,z) con la MISMA función
-      // determinista que usa el server para el freno de pendiente (sim 2.5D).
-      g.position.y = surfaceHeightAt(net.worldSeed, g.position.x, g.position.z);
+      // Posado sobre el relieve procedural (F4 S4.1): la altura se DERIVA de (x,z) ABSOLUTOS con la MISMA
+      // función determinista que usa el server para el freno de pendiente (sim 2.5D).
+      absY = surfaceHeightAt(net.worldSeed, absX, absZ);
     }
     wasGod.current = god;
+
+    // Render en coord ABSOLUTA (D112 — sin floating-origin): el avatar se dibuja en su coord de mundo;
+    // Three lo lleva camera-relative por su modelView fp64 (preciso a cualquier escala, sin «línea»).
+    g.position.set(absX, absY, absZ);
 
     // Animación procedural (M3): giro con damping, bob de paso, lean, manto y chispa — desde la
     // velocidad del estado que se RENDERIZA (reconciliación + preview), no desde el input crudo.
     stepAvatarMotion(motion, parts.current, preview.vx, preview.vz, targetHeading, delta, reduced);
 
     // --- cámara de tercera persona (pivote suavizado + oclusión M4) ---
+    // El pivote sigue a `g.position` (coord ABSOLUTA); sin floating-origin no hay rebase que re-anclar.
     pivot.lerp(g.position, 1 - Math.exp(-FOLLOW_LAMBDA * delta));
     const horiz = Math.cos(elev.current) * CAM_DIST;
     offset.set(
@@ -353,9 +367,20 @@ export default function Player() {
     // Invariante: con ELEV_MAX < π/2 el rayo nunca es ~0; el max() lo blinda si alguien lo sube.
     const rayLen = Math.max(camRay.length(), 1e-6);
     camRay.multiplyScalar(1 / rayLen);
+    // La oclusión de cámara MUESTREA EL MUNDO (alturas del terreno + colisores de árboles). `lookAt` ya
+    // está en coord ABSOLUTA (D112 — sin floating-origin) → se pasa tal cual.
     const allowed = Math.max(
       MIN_CAM_DIST,
-      occludedCameraDistance(net.worldSeed, lookAt.x, lookAt.y, lookAt.z, camRay.x, camRay.y, camRay.z, rayLen),
+      occludedCameraDistance(
+        net.worldSeed,
+        lookAt.x,
+        lookAt.y,
+        lookAt.z,
+        camRay.x,
+        camRay.y,
+        camRay.z,
+        rayLen,
+      ),
     );
     camDist.current =
       allowed < camDist.current
@@ -374,9 +399,10 @@ export default function Player() {
     camera.lookAt(lookAt);
     // Publica el rayo del frame: Forest/Monolith se DESVANECEN si se interponen (M5, cameraRay.ts).
     setCameraRay(lookAt.x, lookAt.y, lookAt.z, camRay.x, camRay.y, camRay.z, camDist.current);
-    // Publica la posición del jugador para el rastreador de bioma (cielo/sonido/HUD) — sin re-render.
-    localPlayer.x = g.position.x;
-    localPlayer.z = g.position.z;
+    // Publica la posición ABSOLUTA del jugador (floating origin D110): la leen el rastreador de bioma
+    // (muestrea la generación en coord absoluta) y el streaming de terreno/scatter/pasto. NO la relativa.
+    localPlayer.x = absX;
+    localPlayer.z = absZ;
     localPlayer.ready = true;
 
     // --- Zoom estilo OptiFine (tecla C): FOV telefoto + sensibilidad proporcional, del mismo `zoomAmt` ---

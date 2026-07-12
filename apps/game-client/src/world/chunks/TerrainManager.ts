@@ -121,6 +121,11 @@ export class TerrainManager {
       this.seed = seed;
       this.clear();
     }
+    // Coord ABSOLUTA del piso (D112 — sin floating-origin): los tiles ya tienen vértices LOCALES +
+    // mesh.position en el origen ABSOLUTO del tile (la geometría se genera con surfaceHeightAt en absoluto →
+    // determinismo intacto). Three calcula la matriz-mundo del tile en fp64 (modelView = inv(cámara)·tile),
+    // así que el vértice llega a la GPU en coord pequeña relativa a la cámara — preciso a CUALQUIER escala,
+    // sin rebase ni «línea». `px,pz` son ABSOLUTOS (centro real).
     collectLeavesInto(this.scratch, px, pz, this.cfg);
     const desired = new Set<string>();
     for (const leaf of this.scratch) desired.add(TerrainManager.key(leaf));

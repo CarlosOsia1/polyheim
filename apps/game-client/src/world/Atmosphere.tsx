@@ -12,7 +12,7 @@ import {
   skyCycleById,
   type AtmosphereParams,
 } from '@polyheim/atmosphere';
-import { SKY_IDS } from '@polyheim/terrain';
+import { SKY_IDS, surfaceHeightAt } from '@polyheim/terrain';
 import { WORLD_COLORS } from './worldColors';
 import { atmo, world, tickWeatherDisplay } from './atmosphereRuntime';
 import { worldClock, tickWorldClock } from './worldClockRuntime';
@@ -20,6 +20,8 @@ import { biomeTracker, tickBiomeTracker } from './biomeTracker';
 import { currentSeasonTints } from './seasonScene';
 import { tickAtmoHud } from './atmoHudBus';
 import { FOG } from './weatherConfig';
+import { localPlayer } from './localPlayer';
+import { getNetClient } from '../net/useNet';
 
 /**
  * Atmosphere (S0.7 v3) — el cielo vivo. Cada frame: avanza el reloj, resuelve el
@@ -36,6 +38,12 @@ import { FOG } from './weatherConfig';
 
 const SUN_DIST = 70;
 const MOON_DIST = 70;
+/** Medio-lado del frustum ortográfico de la sombra del sol (m); debe coincidir con shadow-camera-left/right. */
+const SHADOW_ORTHO = 24;
+/** Tamaño del shadow map (px); debe coincidir con shadow-mapSize. Para el snapping a téxel. */
+const SHADOW_MAP_SIZE = 2048;
+/** Un téxel de sombra en metros de mundo: snapear el centro a esta rejilla mata el "hervor" del borde. */
+const SHADOW_TEXEL = (2 * SHADOW_ORTHO) / SHADOW_MAP_SIZE;
 
 // Color del height fog para climas de BAJA altura (no llegan al horizonte, así que
 // pueden tener color propio sin costura): lluvia gris, nieve blanca. (Ver weatherConfig.)
@@ -87,6 +95,7 @@ const HEMI_DUSK_GAIN = 0.55;
 export default function Atmosphere() {
   const scene = useThree((s) => s.scene);
   const gl = useThree((s) => s.gl);
+  const net = useRef(getNetClient()).current; // semilla del mundo → altura para anclar la sombra al jugador
   const sun = useRef<THREE.DirectionalLight>(null);
   const moon = useRef<THREE.DirectionalLight>(null);
   const ambient = useRef<THREE.AmbientLight>(null);
@@ -204,7 +213,21 @@ export default function Atmosphere() {
     }
 
     if (sun.current) {
-      sun.current.position.set(p.sunDir[0] * SUN_DIST, p.sunDir[1] * SUN_DIST, p.sunDir[2] * SUN_DIST);
+      // SOMBRA ANCLADA AL JUGADOR (RD-3): el frustum ortográfico de sombra (±24 m) SIGUE al jugador. Se
+      // centra la luz Y su target en el jugador (coord ABSOLUTA, D112 — sin floating-origin). Snapping a
+      // téxel: el centro se redondea a la rejilla del shadow map para que el borde NO "hierva" al caminar.
+      const pxr = localPlayer.x; // jugador en coord ABSOLUTA
+      const pzr = localPlayer.z;
+      const py = surfaceHeightAt(net.worldSeed, localPlayer.x, localPlayer.z);
+      const cx = Math.round(pxr / SHADOW_TEXEL) * SHADOW_TEXEL;
+      const cz = Math.round(pzr / SHADOW_TEXEL) * SHADOW_TEXEL;
+      sun.current.target.position.set(cx, py, cz);
+      sun.current.target.updateMatrixWorld(); // el target no está en la escena → actualizar su matriz a mano
+      sun.current.position.set(
+        cx + p.sunDir[0] * SUN_DIST,
+        py + p.sunDir[1] * SUN_DIST,
+        cz + p.sunDir[2] * SUN_DIST,
+      );
       sun.current.color.setRGB(p.sunColor[0], p.sunColor[1], p.sunColor[2], THREE.SRGBColorSpace);
       sun.current.intensity = p.sunIntensity;
       sun.current.visible = p.sunIntensity > 0.001;

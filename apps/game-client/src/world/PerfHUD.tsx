@@ -3,6 +3,7 @@ import { seasonAt } from '@polyheim/atmosphere';
 import { subscribePerf, getPerf, type PerfStats } from './perfStore';
 import { worldClock } from './worldClockRuntime';
 import { biomeTracker } from './biomeTracker';
+import { scatterDebug } from './scatter/scatterDebug';
 
 /** Nombre visible de la estación (los ids viven sin tilde: 'otono'). */
 const SEASON_LABEL: Record<string, string> = {
@@ -95,7 +96,17 @@ export default function PerfHUD() {
       <Row label="geometrías" value={String(s.geometries)} />
       <Row label="texturas" value={String(s.textures)} />
       <Row label="escala render" value={`${s.pixelRatio.toFixed(2)}×`} />
-      <div style={{ opacity: 0.65, marginTop: 6 }}>` para ocultar</div>
+      <Row
+        label="scatter pool"
+        value={`${scatterDebug.fillMaxPct.toFixed(0)}%${scatterDebug.overflow ? ' OVF!' : ''}`}
+        color={scatterDebug.overflow ? C_BAD : scatterDebug.fillMaxPct > 90 ? C_WARN : C_OK}
+      />
+      <Row
+        label="fade follaje"
+        value={scatterDebug.fadeLegacy ? 'LEGADO·dither' : 'determinista'}
+        color={scatterDebug.fadeLegacy ? C_WARN : C_OK}
+      />
+      <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · 9 fade A/B</div>
     </div>
   );
 }

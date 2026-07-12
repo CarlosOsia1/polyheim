@@ -5,6 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { getNetClient } from '../net/useNet';
 import { currentSeasonTints } from './seasonScene';
 import { WorldGrassManager } from './chunks/WorldGrassManager';
+import { localPlayer } from './localPlayer';
 
 /**
  * WorldGrass (S4.2-H4b) — el CÉSPED del mundo por bioma (reusa la brizna del claro). Componente R3F FINO:
@@ -14,7 +15,6 @@ import { WorldGrassManager } from './chunks/WorldGrassManager';
  */
 export default function WorldGrass() {
   const scene = useThree((s) => s.scene);
-  const camera = useThree((s) => s.camera);
   const net = useRef(getNetClient()).current;
   const managerRef = useRef<WorldGrassManager | null>(null);
 
@@ -30,7 +30,7 @@ export default function WorldGrass() {
   useFrame(() => {
     const manager = managerRef.current;
     if (!manager) return;
-    manager.update(camera.position.x, camera.position.z, net.worldSeed);
+    manager.update(localPlayer.x, localPlayer.z, net.worldSeed); // centro ABSOLUTO (la cámara ya es relativa)
     manager.setSeasonTint(currentSeasonTints().grass);
   });
 

@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import {
   attribute,
-  cameraPosition,
   color,
   float,
   instanceIndex,
@@ -17,7 +16,7 @@ import {
 import { hexToRGB, SEASON_STRENGTH, srgbToLinear, varyFoliage, type RGB } from '@polyheim/atmosphere';
 import type { FloatNode, Vec3Node } from './nodeTypes';
 import { localHeight, phaseFromOrigin, windSwayOffset, WIND } from './windNode';
-import { ditherHash, occlusionFactor, OCCLUDER_ALPHA } from './occlusionNode';
+import { avatarPosXZ, ditherHash, occlusionFactor, OCCLUDER_ALPHA } from './occlusionNode';
 
 /**
  * scatterMaterial (F4 S4.2-H4 · fuente ÚNICA del LOOK) — el material de árbol/pasto/roca de OSIA, en UN
@@ -36,11 +35,36 @@ const BARK_HEX = 0x3a2c20;
 
 const attrOrigin = (): Vec3Node => attribute('instOrigin', 'vec3') as unknown as Vec3Node;
 const attrIsFoliage = (): FloatNode => attribute('isFoliage', 'float') as unknown as FloatNode;
+/** Seed estable por instancia ([0,512), hash de la posición absoluta) — semilla object-space del dither (D110). */
+const attrSeed = (): FloatNode => attribute('instSeed', 'float') as unknown as FloatNode;
 
-/** Fade Distant Horizons: 1 cerca → 0 pasado `fadeEnd` (la instancia se colapsa a su base). */
+/**
+ * Fade Distant Horizons: 1 cerca → 0 pasado `fadeEnd` (la instancia se colapsa a su base). Mide la
+ * distancia HORIZONTAL al AVATAR (no a la cámara): la cámara de 3ª persona hace SNAP instantáneo al
+ * ocluirse (caminar tras un árbol/loma) y cambia con la órbita del mouse → medir desde ahí desplazaba el
+ * fade de TODA la banda lejana a la vez cada frame = el bosque «respiraba»/parpadeaba. El avatar y el
+ * `origin` de la instancia están en coord ABSOLUTA (D112 — sin floating-origin); a ≤4 km la resta es
+ * fp32-exacta (0,24 mm).
+ */
 function distanceVis(origin: Vec3Node, fadeStart: number, fadeEnd: number): FloatNode {
-  const dist = origin.sub(cameraPosition).length();
+  const dist = vec2(origin.x, origin.z).sub(avatarPosXZ()).length();
   return float(1).sub(smoothstep(float(fadeStart), float(fadeEnd), dist));
+}
+
+/**
+ * Modo del FADE LEJANO del follaje (DEBUG A/B del rediseño anti-parpadeo). Compartido por TODOS los
+ * materiales de árbol (claro + mundo). Lo togglea `setFoliageFadeMode` con una tecla en dev.
+ *  0 = DETERMINISTA (estilo Minecraft, el rediseño): el árbol lejano se apaga SOLO por colapso de
+ *      geometría (como el pasto/rocas, que no llevan dither y no parpadean). El dither actúa únicamente
+ *      sobre la OCLUSIÓN, cuya opacidad es estable → el grano NO hierve al caminar.
+ *  1 = LEGADO: el dither estocástico sobre la opacidad que DESLIZA con la distancia (`·vis`) → hierve sin
+ *      TAA. Es el comportamiento que Carlos veía parpadear; se conserva solo para comparar en vivo.
+ */
+const foliageFadeMode = uniform(0);
+
+/** DEBUG: alterna el fade lejano del follaje entre determinista (false) y el dither legado (true). */
+export function setFoliageFadeMode(legacy: boolean): void {
+  foliageFadeMode.value = legacy ? 1 : 0;
 }
 
 export type FoliageMaterialOpts = {
@@ -68,21 +92,33 @@ export function createFoliageMaterial(opts: FoliageMaterialOpts): MeshStandardNo
   mat.colorNode = mix(color(BARK_HEX), texel.rgb, isFoliage);
 
   // Viento (vertex) + fade: se mece la posición y luego se colapsa hacia la base por distancia.
+  // Fase del mundo streameado = seed estable por instancia (D110): NO la posición-mundo, que a gran escala
+  // congela el mecido (el enorme argumento del sin traga el avance de windTime en fp32) y salta en el
+  // rebase del floating origin. El seed acotado descorrelaciona árboles y es invariante a escala y rebase.
   const phase =
-    opts.phaseMode === 'index' ? instanceIndex.toFloat().mul(WIND.phaseStep) : phaseFromOrigin(origin);
+    opts.phaseMode === 'index' ? instanceIndex.toFloat().mul(WIND.phaseStep) : attrSeed();
   const sway = windSwayOffset(phase, localHeight());
   const vis = distanceVis(origin, opts.fadeStart, opts.fadeEnd);
   mat.positionNode = positionLocal.add(sway).mul(vis);
 
   // Oclusión: lo que tapa al avatar baja a OCCLUDER_ALPHA; el dither estable lo vuelve "granulado".
   const occ = occlusionFactor(origin, float(opts.canopyRadius));
-  mat.opacityNode = mix(float(1), float(OCCLUDER_ALPHA), occ).mul(vis);
-  // Semilla del dither ESTABLE ante los rebuilds del streaming (D109): el mundo la siembra en la
-  // posición-mundo (positionLocal + instOrigin) — invariante a la reasignación de índices que hace
-  // ScatterManager.rebuild al cruzar chunks, que antes re-sorteaba el grano de TODO el bosque lejano
-  // en un frame (el parpadeo). El claro curado (index) nunca re-hornea el orden → grano ya estable.
-  mat.alphaTestNode =
-    opts.phaseMode === 'origin' ? ditherHash(positionLocal.add(origin)) : ditherHash();
+  // FADE LEJANO DETERMINISTA (rediseño anti-parpadeo, estilo Minecraft — decisión de Carlos): la opacidad
+  // ya NO se multiplica por el fade de distancia (`vis`). El árbol lejano se apaga SOLO por COLAPSO DE
+  // GEOMETRÍA (`positionNode·vis`, abajo), exactamente como el pasto y las rocas — que no llevan dither y
+  // JAMÁS parpadean. Así el dither (alphaTest) solo actúa sobre la OCLUSIÓN, cuya opacidad es ESTABLE
+  // (0.18 constante mientras el árbol tapa al avatar) → el grano no "hierve". El hervor que Carlos veía
+  // venía de multiplicar la opacidad por `vis`: `vis` desliza con cada paso y arrastra el umbral del
+  // alphaTest a través del hash de cada píxel (Hashed Alpha Testing necesita TAA para promediar eso, y
+  // este renderer es monosample). Modo LEGADO (`foliageFadeMode=1`, tecla debug) re-multiplica por `vis`
+  // para comparar A/B en vivo. Pasto/rocas ya eran deterministas; ahora el árbol también.
+  const occOpacity = mix(float(1), float(OCCLUDER_ALPHA), occ);
+  mat.opacityNode = occOpacity.mul(mix(float(1), vis, foliageFadeMode));
+  // Dither en OBJECT-SPACE (D110): el hash se siembra en un seed pequeño y estable por instancia
+  // (positionLocal + instSeed acotado), NO en la posición-mundo (que hierve por fp32 lejos del origen).
+  // Sigue siendo la técnica correcta para la OCLUSIÓN (grano granulado sin sorting, estable monosample);
+  // lo que se corrigió arriba es que ya no lo pisa el fade de distancia deslizante.
+  mat.alphaTestNode = opts.phaseMode === 'origin' ? ditherHash(attrSeed()) : ditherHash();
 
   return mat;
 }

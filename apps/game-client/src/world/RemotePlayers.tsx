@@ -41,7 +41,9 @@ function RemoteAvatar({
     const g = group.current;
     if (!g) return;
     if (!net.sampleRemote(id, performance.now() - INTERP_DELAY_MS, s)) return;
-    // Posado sobre el relieve procedural (F4 S4.1): misma altura determinista que el jugador local.
+    // Posado sobre el relieve procedural (F4 S4.1): la altura se muestrea en coord ABSOLUTA (s.x/s.z, que
+    // llegan del servidor en absoluto), igual que el jugador local. El avatar se DIBUJA en coord ABSOLUTA
+    // (D112 — sin floating-origin); Three lo lleva camera-relative por su modelView fp64.
     const y = surfaceHeightAt(net.worldSeed, s.x, s.z);
     if (!inited.current) {
       g.position.set(s.x, y, s.z);

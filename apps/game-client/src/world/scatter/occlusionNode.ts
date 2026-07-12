@@ -36,6 +36,15 @@ export function setAvatar(x: number, z: number): void {
 }
 
 /**
+ * Avatar (XZ, coord de RENDER) como nodo vec2 — para que el FADE de distancia (scatterMaterial) mida desde
+ * el jugador ESTABLE y no desde `cameraPosition`, que hace snap instantáneo al ocluirse (caminar tras un
+ * árbol/loma) y salta con la órbita del mouse → hacía «respirar» toda la banda lejana de follaje.
+ */
+export function avatarPosXZ() {
+  return vec2(avatarU.x, avatarU.z);
+}
+
+/**
  * Factor de oclusión [0..1] por instancia (1 = ocluye de lleno → más transparente; 0 = no se interpone).
  * Cápsula cámara→avatar en XZ: proyección `t` sobre el segmento + distancia perpendicular al radio de copa.
  * Depende solo de datos POR INSTANCIA (origen, cámara, avatar) → constante dentro del triángulo.
@@ -57,30 +66,33 @@ export function occlusionFactor(originNode: Vec3Node, canopyRadiusNode: FloatNod
   const inFront = smoothstep(float(0), float(0.05), tRaw); // debe estar DELANTE de la cámara (t>0)
   const beforeAvatar = float(1).sub(smoothstep(float(0.98), float(1), tRaw)); // y ANTES del avatar (t<1)
   // Gate near-avatar en METROS (no fracción): el árbol a <0.9 m del avatar NO se difumina, sea cual sea
-  // la distancia de cámara. distDesdeAvatar = (1−t)·|cámara→avatar|.
+  // la distancia de cámara. distDesdeAvatar = (1−t)·|cámara→avatar|. La rampa usa el MISMO presupuesto de
+  // frames que RING_FEATHER (antes 0.15 m = 1-2 frames al caminar/mover el mouse → el árbol saltaba a 82%
+  // transparente de golpe; a 1.0 m son ~10-15 frames = entrada suave por CUALQUIER borde del corredor).
   const distFromAvatar = float(1).sub(tRaw).mul(ca.length());
-  const nearGate = smoothstep(float(NEAR_EXCLUDE_M), float(NEAR_EXCLUDE_M + 0.15), distFromAvatar);
+  const nearGate = smoothstep(float(NEAR_EXCLUDE_M), float(NEAR_EXCLUDE_M + RING_FEATHER), distFromAvatar);
 
   return ring.mul(inFront).mul(beforeAvatar).mul(nearGate).clamp(0, 1);
 }
 
 /**
- * Hash 3D ESTABLE (Hashed Alpha Testing de three) — el grano fino del granulado transparente, pegado a
- * la superficie (positionLocal), con un desplazamiento POR INSTANCIA que descorrelaciona árboles vecinos.
- * Se usa como `alphaTestNode`: el fragmento se descarta cuando la opacidad cae por debajo del umbral.
+ * Hash 3D ESTABLE (Hashed Alpha Testing, Wyman & McGuire I3D 2017) — el grano fino del granulado
+ * transparente, pegado a la superficie. Se usa como `alphaTestNode`: el fragmento se descarta cuando la
+ * opacidad cae por debajo del umbral. Estable con UNA muestra por píxel (sin TAA/MSAA) — por eso es la
+ * técnica correcta para este renderer.
  *
- * CLAVE (D109, RD-1/SCT-1 — la causa raíz del parpadeo residual del bosque LEJANO): la semilla por
- * instancia DEBE ser un dato ESTABLE ante los rebuilds del streaming. Con `instanceIndex`, cada vez que
- * `ScatterManager.rebuild()` re-empaqueta los pools (a cada cruce de chunk, ~cada 64 m caminados) los
- * índices se reasignan → TODO el anillo de árboles a media transparencia (fade DH 120-165 m) re-sorteaba
- * su grano en UN frame = parpadeo simultáneo del bosque. La solución (misma que ya se hizo para la fase
- * del viento, `phaseFromOrigin`): sembrar en la POSICIÓN-MUNDO de la instancia (`instOrigin`), invariante
- * a los rebuilds. Es el estándar de industria del Hashed Alpha Testing: sembrar SIEMPRE en coordenadas
- * estables al objeto, jamás en el id de slot que el streaming reasigna. El claro curado (que nunca
- * re-hornea el orden) puede seguir con el índice → se le pasa `undefined`.
+ * SEMILLA OBJECT-SPACE (D110 — la solución REAL y definitiva del parpadeo): el input del hash es
+ * `positionLocal` (coordenada LOCAL del vértice, ~0-5 m) + `seedOffset` (escalar acotado y estable por
+ * instancia). Ambos PEQUEÑOS → el hash tiene precisión fp32 completa y es IDÉNTICO estés a 3 m o a
+ * 100.000 km del origen. Los dos intentos previos (D109) estaban mal: `instanceIndex` cambia en cada
+ * rebuild del streaming (re-sorteo); la POSICIÓN-MUNDO (`instOrigin`, enorme) destruye el grano y hierve
+ * por fp32 (a 1e8 m el quantum fp32 es 8 m > el árbol entero). El paper §5.2 lo exige: sembrar SIEMPRE en
+ * object-space. El seed acotado (ScatterManager.stableInstanceSeed, hash de la posición-mundo absoluta →
+ * [0,512)) descorrelaciona árboles vecinos y es invariante a rebuilds Y a la coordenada de mundo. El claro
+ * curado (sin streaming, en el origen) usa el índice → pasa `undefined`.
  */
-export function ditherHash(stableSeed?: Vec3Node): FloatNode {
-  const hp = stableSeed ?? positionLocal.add(instanceIndex.toFloat().mul(7.77));
+export function ditherHash(seedOffset?: FloatNode): FloatNode {
+  const hp = positionLocal.add(seedOffset ?? instanceIndex.toFloat().mul(7.77));
   const hxy = fract(
     sin(hp.x.mul(17).add(hp.y.mul(0.1)))
       .mul(1e4)

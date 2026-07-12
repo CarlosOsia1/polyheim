@@ -10,6 +10,7 @@ import { TerrainManager } from './chunks/TerrainManager';
 import { createTerrainMaterial } from './chunks/terrainMaterial';
 import { clipmapForPreset, cameraFarFor } from './chunks/clipmap';
 import { getSettings, subscribeSettings } from '../settings/settingsStore';
+import { localPlayer } from './localPlayer';
 
 /**
  * Terrain (S4.1-H2 · S4.2-H3 · LOD clipmap S4.2) — el SUELO del mundo procedural. Componente R3F FINO:
@@ -58,7 +59,9 @@ export default function Terrain() {
   useFrame(() => {
     const manager = managerRef.current;
     if (!manager) return;
-    manager.update(camera.position.x, camera.position.z, net.worldSeed);
+    // Centro de streaming = posición ABSOLUTA del jugador (floating origin D110): la cámara ahora es
+    // RELATIVA (pequeña), así que ya no sirve como centro; localPlayer es la coord absoluta real.
+    manager.update(localPlayer.x, localPlayer.z, net.worldSeed);
     setSeasonRef.current?.(currentSeasonTints().ground); // estación → uniform (cacheado, barato)
   });
 

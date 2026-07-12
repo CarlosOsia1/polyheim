@@ -8,6 +8,8 @@ import { prefersReducedMotion } from './motionPrefs';
 import { localPlayer } from './localPlayer';
 import { advanceWind } from './scatter/windNode';
 import { setAvatar } from './scatter/occlusionNode';
+import { setFoliageFadeMode } from './scatter/scatterMaterial';
+import { scatterDebug } from './scatter/scatterDebug';
 import { ScatterManager } from './chunks/ScatterManager';
 
 /**
@@ -19,7 +21,6 @@ import { ScatterManager } from './chunks/ScatterManager';
  */
 export default function WorldScatter() {
   const scene = useThree((s) => s.scene);
-  const camera = useThree((s) => s.camera);
   const net = useRef(getNetClient()).current;
   const managerRef = useRef<ScatterManager | null>(null);
 
@@ -32,18 +33,44 @@ export default function WorldScatter() {
     };
   }, [scene, net]);
 
+  // DEBUG anti-parpadeo: tecla `9` alterna el fade del follaje entre DETERMINISTA (estilo Minecraft, el
+  // rediseño) y el DITHER LEGADO (el que hervía) — para comparar A/B en vivo, con los ojos. El estado se
+  // refleja en el PerfHUD (fila «fade»). Se puede quitar cuando el rediseño quede confirmado.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === '9') {
+        scatterDebug.fadeLegacy = !scatterDebug.fadeLegacy;
+        setFoliageFadeMode(scatterDebug.fadeLegacy);
+        console.info(
+          `[scatter] fade follaje = ${scatterDebug.fadeLegacy ? 'LEGADO (dither, hierve)' : 'DETERMINISTA (Minecraft)'}`,
+        );
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   useFrame((_, delta) => {
     // Reloj del VIENTO y posición del AVATAR para la OCLUSIÓN: uniforms SINGLETON compartidos por todos
     // los materiales de scatter (árbol + pasto). Se avanzan UNA vez por frame aquí (WorldScatter siempre
     // está montado). `windAmp=0` con reduced-motion (§9). El avatar es la posición RENDERIZADA (localPlayer).
     advanceWind(delta, prefersReducedMotion());
+    // Avatar para la OCLUSIÓN + fade, en coord ABSOLUTA (D112 — sin floating-origin): el shader lo compara
+    // contra cameraPosition e instOrigin, que ahora también son absolutos → todo en el mismo espacio.
     setAvatar(localPlayer.x, localPlayer.z);
 
     const manager = managerRef.current;
     if (!manager) return;
-    manager.update(camera.position.x, camera.position.z, net.worldSeed);
+    // Centro de streaming = posición ABSOLUTA del jugador (la cámara ya es relativa).
+    manager.update(localPlayer.x, localPlayer.z, net.worldSeed);
     const t = currentSeasonTints();
     manager.setSeasonTint(t.foliage, t.ground);
+
+    // Instrumentación para el PerfHUD (dev): llenado del pool + desborde (H1 — blink de árbol entero).
+    const fill = manager.debugFill();
+    scatterDebug.fillMaxPct = fill.maxPct;
+    scatterDebug.overflow = fill.overflow;
+    scatterDebug.treeTotal = fill.total;
   });
 
   return null;

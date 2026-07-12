@@ -166,6 +166,8 @@ export function Scene() {
   // Semilla del mundo (F4 S4.1): el bosque vive dentro del claro-origen (r ≤ ~11 m < rInner) → posa a
   // y≈0 sea cual sea la semilla; se lee al montar (lista estática, misma fuente que el server).
   const worldSeed = useRef(getNetClient()).current.worldSeed;
+  // El claro vive en coord de mundo ABSOLUTA (~origen del piso); D112 — sin floating-origin, el grupo NO se
+  // desplaza. Three lo dibuja camera-relative por su modelView fp64.
   // Bosquecillo determinista (sin Math.random): anillo de pinos alrededor del claro.
   const trees = useMemo<Tree[]>(
     // Bosque desde la FUENTE ÚNICA compartida (@polyheim/shared/layout): misma posición/escala que el
@@ -185,7 +187,7 @@ export function Scene() {
   );
 
   return (
-    <>
+    <group>
       {/* Las luces (sol/luna/ambiente) las provee y anima <Atmosphere>. */}
       {/* El SUELO lo provee <WorldTerrain> (mundo procedural por chunks, F4 S4.1-H2), montado en
           WorldCanvas. El disco polar de F0 se retiró y el bosque/scatter ya posan sobre el campo de
@@ -197,6 +199,6 @@ export function Scene() {
       <Forest trees={trees} />
 
       <Scatter />
-    </>
+    </group>
   );
 }
