@@ -8,13 +8,12 @@
 
 ## ⚡ Protocolo de F1 (la fase de código — desde S4)
 
-1. **El primer objetivo es el GATE DE PARIDAD (D104, palabras textuales de
-   Carlos):** «abrir OSIA y abrir este juego y ver que la atmósfera es la
-   misma, la generación del mundo en general, el game feeling, los colores,
-   los biomas, el cielo, el clima — todo eso que sea el mismo». La prueba de
-   aceptación de F1 es LITERAL: ambos juegos lado a lado, El Mundo debe
-   reconocerse en Polyheim. Toda divergencia visual/atmosférica sin decisión
-   registrada que la respalde es un **bug de paridad**.
+1. **✅ GATE DE PARIDAD (D104) — PASADO Y CERRADO (D113, S5).** Carlos abrió OSIA y
+   Polyheim lado a lado y confirmó que son iguales («me gusta demasiado todo»): El Mundo
+   se reconoce en Polyheim (atmósfera, generación, colores, biomas, cielo, clima, game
+   feeling). **A7 GRADÚA:** replicar OSIA era la FUNDACIÓN (lograda); de aquí en adelante
+   los ajustes visuales/de feeling son **PROPIOS de Polyheim**, ya NO se benchmarkean
+   contra OSIA. OSIA fue el punto de partida cumplido, no la vara permanente.
 2. **Leer OSIA antes de escribir código:** `d:\Workspace\OSIA` — en orden:
    `packages/terrain` (generación determinista) · `packages/atmosphere`
    (cielos/clima/estaciones — se reusa TAL CUAL, D100) · `packages/shared`
@@ -101,7 +100,9 @@ sesión, Claude debe:
   histórico: se marca la decisión vieja como reemplazada y por cuál).
 - Ambigüedad = pregunta. Nunca rellenar un hueco de diseño con una suposición silenciosa;
   si Claude propone algo para avanzar, queda marcado 🟡 hasta el visto bueno de Carlos.
-- El objetivo estético es **replicar el feeling/atmósfera/visuales de El Mundo de OSIA**
-  (decisión A7) — toda propuesta visual se contrasta contra eso.
+- **Paridad con OSIA: LOGRADA** (gate D104 pasado → D113). La replicación fue la fundación;
+  de aquí en adelante la dirección estética es **PROPIA de Polyheim** — las propuestas se juzgan
+  por sus méritos para Polyheim, ya NO se contrastan contra OSIA. (El gamut/estilo heredado sigue
+  siendo la base; evolucionar sobre él es válido y esperado.)
 - Las tensiones de diseño conocidas viven en `docs/00-filosofia.md` §Tensiones — revisarlas
   cuando una decisión nueva toque alguna.
