@@ -105,6 +105,27 @@ test('Instance.step: no atraviesa el monolito (colisión autoritativa)', () => {
   assert.ok(d >= clear - 1e-9, `el server lo detiene en el radio del monolito (d=${d} >= ${clear})`);
 });
 
+test('Instance.step (v10): un INPUT con jump eleva la y autoritativa y luego aterriza (grounded)', () => {
+  const inst = new Instance('hub', () => 0); // sampler PLANO → sim 3D-vertical (sin él sería 2.5D)
+  const rt = inst.add(E(1), 'a', '#CBB89A', { x: 10, z: 10 }, 'tok'); // zona despejada
+  // Accesor fresco (closure): evita que assert estreche `grounded` a un literal y rompa comparaciones.
+  const airborne = (): boolean => rt.state.grounded === false;
+  assert.ok(rt.state.grounded && rt.state.y === 0, 'nace pegado al suelo (grounded, y=0)');
+  // Pulsa salto (flanco) y luego varios ticks sin input: sube y cae.
+  rt.inputs.push({ seq: 1, f: 0, r: 0, yaw: 0, dt: 0.05, jump: true });
+  inst.step();
+  assert.ok(rt.state.vy > 0 && airborne(), 'despegó (vy>0, airborne)');
+  let peak = rt.state.y;
+  for (let s = 2; s < 20 && airborne(); s++) {
+    rt.inputs.push({ seq: s, f: 0, r: 0, yaw: 0, dt: 0.05, jump: false });
+    inst.step();
+    peak = Math.max(peak, rt.state.y);
+  }
+  assert.ok(peak > 0.5, `el server integró el arco del salto (pico ${peak.toFixed(2)} m)`);
+  assert.ok(!airborne(), 'aterrizó (grounded)');
+  assert.ok(Math.abs(rt.state.y) < 1e-9, 'y=0 exacto al aterrizar');
+});
+
 test('Instance AOI: el DELTA siempre incluye al propio + los visibles', () => {
   const inst = new Instance('hub');
   inst.add(E(1), 'a', '#CBB89A', { x: 0, z: 0 }, 't1');

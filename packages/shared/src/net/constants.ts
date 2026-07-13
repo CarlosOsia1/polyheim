@@ -3,7 +3,7 @@
  * Cliente y servidor DEBEN usar estas mismas para que la simulación coincida.
  */
 
-export const PROTOCOL_VERSION = 9; // +9: sprint (Ctrl, estilo Minecraft) — el INPUT lleva un bit de sprint (F4)
+export const PROTOCOL_VERSION = 10; // +10: salto/gravedad (D115) — INPUT lleva bit de salto; EntityState/DeltaEntity llevan y/vy/grounded. +9: sprint (Ctrl, F4).
 
 /**
  * Versión del CONTRATO de atmósfera (clima/bioma difundido por el server), INDEPENDIENTE de
@@ -47,6 +47,25 @@ export const GROUND_RADIUS = 23.5;
  * natural (y anti-cheat: el server valida con el mismo campo de altura). ~40°. Afinable con Carlos.
  */
 export const MAX_WALKABLE_SLOPE = (40 * Math.PI) / 180;
+
+/**
+ * ── SALTO Y GRAVEDAD (protocolo v10, D115). Simulación 3D-vertical DETERMINISTA compartida
+ *    cliente=servidor (mismo Euler semi-implícito que la horizontal; el determinismo viene de MISMO
+ *    código + MISMO dt del replay, no del split de media-gravedad de Valve). Set UTILITARIO / «con
+ *    peso» (decisión de Carlos, S5): salto bajo y decidido — para librar troncos/rocas/riachuelos y
+ *    esquivar ataques BAJOS por POSICIÓN (sin i-frames; el pago llega en F2/combate). Sin doble salto
+ *    (D20). Impulso derivado por ALTURA (no por un número opaco): JUMP_SPEED = √(2·GRAVITY_UP·h).
+ *    Nota: con Euler semi-implícito el PICO real depende del dt de integración (el cliente integra a su
+ *    frame-dt); a 60 fps queda ~1,1 m. El set EXPRESIVO (pico ~2 m) vive como preset alterno (P3). */
+export const GRAVITY_UP = 25; // m/s² durante el ASCENSO (vy>0). ~2,5× g terrestre: snappy, con peso.
+export const GRAVITY_DOWN = 45; // m/s² durante la CAÍDA (vy≤0). Asimetría 1,8× = «peso» (Pittman GDC2016): aterrizaje decisivo.
+export const JUMP_SPEED = 7.5; // m/s de impulso al despegar. √(2·25·1,125)=7,5 → pico analítico ~1,125 m, apex ~0,30 s. SET, no suma.
+export const TERMINAL_VELOCITY = 20; // m/s tope de caída. Clamp DURO (determinista, dt-independiente — a diferencia del drag por-tick de Minecraft).
+export const AIR_CONTROL_ACCEL = 7.2; // m/s² (=0,4·MOVE_ACCEL). Timón PARCIAL en el aire: reorienta un poco, jamás gana velocidad (tope = carrera). Mata el strafe-jump.
+export const GROUND_EPS = 0.02; // m. Banda «en el suelo» |y−groundY|. groundY es bit-idéntico en ambos lados → esto es feel, no margen fp.
+export const LEDGE_DROP = 0.35; // m. Caes al vacío solo si el terreno baja MÁS que esto en un paso: evita el parpadeo airborne al caminar cuesta abajo.
+export const COYOTE_S = 0.08; // s (~5f). Gracia para saltar tras dejar el borde (game-feel; vive en la sim → se reconcilia gratis).
+export const JUMP_BUFFER_S = 0.12; // s (~7f). Salto pulsado justo antes de tocar suelo: se ejecuta al aterrizar.
 /**
  * Semilla global del mundo por defecto (contrato cliente↔servidor). El server la lee de `WORLD_SEED`
  * y la propaga en `WELCOME`; el cliente deriva de ella la altura del terreno (`@polyheim/terrain`).

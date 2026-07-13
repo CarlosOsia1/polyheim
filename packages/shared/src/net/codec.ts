@@ -143,6 +143,7 @@ export function encode(msg: NetMessage): Uint8Array {
       w.f64(msg.yaw);
       w.f64(msg.dtMs);
       w.u8(msg.sprint ? 1 : 0); // bit de sprint (Ctrl) — server-authoritative
+      w.u8(msg.jump ? 1 : 0); // bit de salto (v10, D115) — FLANCO latido; el server valida el suelo
       break;
     case C2S.PING:
       w.f64(msg.t);
@@ -177,6 +178,9 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(e.yaw);
         w.f64(e.vx);
         w.f64(e.vz);
+        w.f64(e.y); // v10: estado vertical del salto
+        w.f64(e.vy);
+        w.u8(e.grounded ? 1 : 0);
       }
       w.str(msg.atmosphere.biome);
       w.str(msg.atmosphere.weather.kind);
@@ -195,6 +199,9 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(e.yaw);
         w.f64(e.vx);
         w.f64(e.vz);
+        w.f64(e.y); // v10: estado vertical del salto (hot path)
+        w.f64(e.vy);
+        w.u8(e.grounded ? 1 : 0);
       }
       break;
     case S2C.ENTITY_JOIN:
@@ -206,6 +213,9 @@ export function encode(msg: NetMessage): Uint8Array {
       w.f64(msg.entity.yaw);
       w.f64(msg.entity.vx);
       w.f64(msg.entity.vz);
+      w.f64(msg.entity.y); // v10: estado vertical del salto
+      w.f64(msg.entity.vy);
+      w.u8(msg.entity.grounded ? 1 : 0);
       break;
     case S2C.ENTITY_LEAVE:
       w.u32(msg.id);
@@ -265,11 +275,12 @@ export function decode<T extends NetMessage = NetMessage>(
         const yaw = rd.f64();
         const dtMs = rd.f64();
         const sprint = rd.u8() === 1; // bit de sprint (Ctrl)
+        const jump = rd.u8() === 1; // bit de salto (v10, D115) — leído ANTES del guard (consume el frame)
         // Un f64 no finito (NaN/±Infinity) en yaw/dtMs corrompe la posición autoritativa de
         // forma permanente (sin(NaN)→NaN, y el clamp de distancia no recupera: NaN>R es false)
         // y se difunde a todos por DELTA. Rechazar el frame es la validación de borde de §5.
         if (!Number.isFinite(yaw) || !Number.isFinite(dtMs)) return null;
-        return { op, seq, f, r, yaw, dtMs, sprint } as T;
+        return { op, seq, f, r, yaw, dtMs, sprint, jump } as T;
       }
       case C2S.PING:
         return { op, t: rd.f64() } as T;
@@ -304,6 +315,9 @@ export function decode<T extends NetMessage = NetMessage>(
             yaw: rd.f64(),
             vx: rd.f64(),
             vz: rd.f64(),
+            y: rd.f64(), // v10: estado vertical
+            vy: rd.f64(),
+            grounded: rd.u8() === 1,
           });
         }
         const biome = rd.str();
@@ -337,6 +351,9 @@ export function decode<T extends NetMessage = NetMessage>(
             yaw: rd.f64(),
             vx: rd.f64(),
             vz: rd.f64(),
+            y: rd.f64(), // v10: estado vertical (hot path)
+            vy: rd.f64(),
+            grounded: rd.u8() === 1,
           });
         return { op, tick, ackSeq, entities } as T;
       }
@@ -352,6 +369,9 @@ export function decode<T extends NetMessage = NetMessage>(
             yaw: rd.f64(),
             vx: rd.f64(),
             vz: rd.f64(),
+            y: rd.f64(), // v10: estado vertical
+            vy: rd.f64(),
+            grounded: rd.u8() === 1,
           },
         } as T;
       case S2C.ENTITY_LEAVE:

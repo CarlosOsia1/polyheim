@@ -17,6 +17,7 @@
     "@polyheim/terrain": "workspace:*",
     "@react-three/drei": "^10.0.6",
     "@react-three/fiber": "^9.1.2",
+    "delaunator": "^5.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.184.0"

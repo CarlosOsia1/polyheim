@@ -41,10 +41,11 @@ function RemoteAvatar({
     const g = group.current;
     if (!g) return;
     if (!net.sampleRemote(id, performance.now() - INTERP_DELAY_MS, s)) return;
-    // Posado sobre el relieve procedural (F4 S4.1): la altura se muestrea en coord ABSOLUTA (s.x/s.z, que
-    // llegan del servidor en absoluto), igual que el jugador local. El avatar se DIBUJA en coord ABSOLUTA
-    // (D112 — sin floating-origin); Three lo lleva camera-relative por su modelView fp64.
-    const y = surfaceHeightAt(net.worldSeed, s.x, s.z);
+    // Altura del avatar (D112 — coord ABSOLUTA; Three lo lleva camera-relative por su modelView fp64).
+    // v10 (D115): EN EL AIRE (salto) se usa la altura del CABLE interpolada (s.y); en tierra, la del
+    // relieve procedural (barata y oculta el ruido sub-píxel del cable). `y`/`grounded` llegan en el DELTA.
+    const y =
+      s.grounded === false ? s.y ?? surfaceHeightAt(net.worldSeed, s.x, s.z) : surfaceHeightAt(net.worldSeed, s.x, s.z);
     if (!inited.current) {
       g.position.set(s.x, y, s.z);
       prev.current.set(s.x, y, s.z);

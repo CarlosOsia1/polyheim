@@ -157,6 +157,13 @@ async function onHello(world: World, conn: Conn, msg: HelloMsg): Promise<void> {
         prev.state.yaw = 0;
         prev.state.vx = 0; // reubicado: sin inercia vieja (reaparecer deslizándose es incoherente)
         prev.state.vz = 0;
+        // v10: re-pegar al suelo del nuevo punto (sin inercia vertical ni ventanas de salto colgando).
+        prev.state.y = hub.groundHeight(sp.x, sp.z);
+        prev.state.vy = 0;
+        prev.state.grounded = true;
+        prev.airTime = 0;
+        prev.jumpBuffer = Infinity;
+        prev.jumpHeld = false;
       }
       conn.entityId = prev.state.id;
       clearHelloTimer(conn); // autenticado por resume
@@ -241,7 +248,7 @@ function onInput(world: World, conn: Conn, msg: InputMsg): void {
   // Normaliza yaw a (-π, π] SIN bucles (un yaw=1e9 con while-loop sería un vector de DoS): el
   // interpolador remoto asume arco corto y un yaw absurdo hacía girar al avatar como trompo.
   const yaw = Math.atan2(Math.sin(msg.yaw), Math.cos(msg.yaw));
-  rt.inputs.push({ seq: msg.seq, f: msg.f, r: msg.r, yaw, dt: inputDt, sprint: msg.sprint });
+  rt.inputs.push({ seq: msg.seq, f: msg.f, r: msg.r, yaw, dt: inputDt, sprint: msg.sprint, jump: msg.jump });
 }
 
 function takeChatToken(conn: Conn): boolean {

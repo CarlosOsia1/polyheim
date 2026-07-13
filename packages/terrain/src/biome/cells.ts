@@ -30,7 +30,7 @@ import { hash2i, hashToUnit } from '../noise/hash';
 import { SUBSEED } from '../config';
 import { climateInto, type Climate, DEFAULT_CLIMATE } from './climate';
 import { biomeIndexForClimate } from './select';
-import { TERRAIN_BIOMES } from './catalog';
+import { TERRAIN_BIOMES, WATER_BASES } from './catalog';
 import type { TerrainBiome } from './types';
 import type { Noise2 } from '../types';
 
@@ -181,6 +181,18 @@ export function biomeAt(seed: number, x: number, z: number): TerrainBiome {
   let bi = 0;
   for (let i = 1; i < _wat.length; i++) if (_wat[i]! > _wat[bi]!) bi = i;
   return TERRAIN_BIOMES[bi]!;
+}
+
+/**
+ * Color BASE del AGUA (hex sRGB) por bioma en (x,z) — la FAMILIA de color del agua de ese reino (D116/D117).
+ * FAMILY-ONLY a propósito: pick del bioma GANADOR, sin blend en fronteras (el agua toma la identidad de su
+ * reino: teal templado · glacial tundra · turbio desierto), a diferencia del suelo (`soilLinearAt`, que mezcla).
+ * La ESTACIÓN lo desplaza aparte (superficie 'water' en @polyheim/atmosphere). PURO/determinista; COSMÉTICO
+ * (el color NO toca la física — el nivel/profundidad viven en `water.ts`). Es el análogo de `soilLinearAt`
+ * para el agua: TODO elemento natural declara así su color por bioma (regla D117).
+ */
+export function waterBaseAt(seed: number, x: number, z: number): string {
+  return WATER_BASES[biomeAt(seed, x, z).soil.base];
 }
 
 /** Pesos de bioma en (x,z) (versión que asigna, para tests/observabilidad). */

@@ -39,7 +39,17 @@ conviven la capa procedural con la Capa 2 diseñada a mano.
 - El empuje suave del borde es del SERVIDOR (posición autoritativa G1), no un
   muro invisible del cliente.
 
-## 4. Hidrología v1: semi-manual (D99 — honestidad de alcance)
+## 4. Hidrología v1 (D99, **actualizada por D116 en S5**)
+
+> **⚠️ ORDEN ACTUALIZADO (D116, S5):** al arrancar el nado (D46) se descubrió que el agua NUNCA se
+> construyó (OSIA dejó S4.3 diseñado, 0 código). Carlos decidió construir el agua **PROCEDURAL primero**
+> para F1 (OSIA H1 ríos por drenaje · H2 agua estilizada · H3 lagos por cuenca con Priority-Flood),
+> **NO** el hand-traced de Capa 2 primero. Directiva de Carlos: el agua va **donde el terreno la pide**
+> («realista dentro de la lógica del mundo»: cuencas→lagos, gradiente→ríos). Los cuerpos con nombre
+> (Lago Espejo/el Manso) **emergen de la generación o llegan por stamp de Capa 2 después**, reusando el
+> mismo mecanismo de nivel. Estado en código: lago-test contenido + render low-poly + bioma/estación
+> hechos (P0–P2); ríos por drenaje (P4) y nado (P3) pendientes. Detalle en el registro D116/D117 y en
+> `preguntas-abiertas.md` §Estado F1. El texto de abajo (hand-traced) queda como el plan ORIGINAL de D99.
 
 - Los ríos y lagos del v1 se **TRAZAN a mano** (Capa 2: spline del cauce +
   polígono del lago) y el generador **talla el cauce proceduralmente** (carve

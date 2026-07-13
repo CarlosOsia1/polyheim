@@ -52,6 +52,25 @@ nos ahorrábamos días.** Por eso, de aquí en adelante, es VINCULANTE:
    confirman con los ojos de Carlos; typecheck/tests/build son necesarios pero NO suficientes.
    Nunca declarar «arreglado» sin confirmación real (regla de honestidad de estado).
 
+## 🌿 REGLA DE ELEMENTOS NATURALES: bioma + estación DESDE LA PRIMERA LÍNEA (D117, reforzada S5)
+
+**Aprendida a golpes con el AGUA (S5): la regla D117 ya existía y aun así se hardcodeó un cian fijo
+que ignoraba el bioma; Carlos lo detectó y pidió textual «esto no puede volver a pasar».** Por eso,
+al programar CUALQUIER elemento NATURAL (vegetación, agua, suelo, rocas/props, nieve, ríos, hielo,
+ceniza… todo lo del mundo salvo UI/marca A12 y VFX de combate D101), es VINCULANTE:
+
+1. **Su color/aspecto DEBE derivar del BIOMA + respirar la ESTACIÓN, desde la primera línea.**
+   PROHIBIDO hardcodear colores de elementos naturales. El color base lo pone el bioma (`waterBaseAt`
+   para el agua, `soilLinearAt` para el suelo, `SPECIES[].base` para rocas/árboles…); la estación lo
+   desplaza con el helper ÚNICO `composeSeasonTint(base, surface, out)` / `tintBySeason(mat, base, surface)`
+   (`apps/game-client/src/world/seasonScene.ts`) — «una línea por mesh». NO reimplementar la mezcla.
+2. **Si el elemento introduce una superficie o familia nueva:** agregarla al DATO tipado
+   (`SeasonSurface` + `SEASON_STRENGTH` + tints en `@polyheim/atmosphere/seasons.ts`; `WATER_BASES`/
+   `SOIL_BASES` por familia en `terrain/biome/catalog.ts`) — los `Record<>` lo fuerzan en compilación.
+3. **Checklist al terminar cualquier elemento natural:** ¿deriva su color del bioma? ¿respira la
+   estación por el helper? ¿sin hex hardcodeado? El guardrail `cells.test.ts` («D117: TODA familia de
+   bioma tiene color…») rompe CI si una familia queda sin color; verificar contra él.
+
 ## Rol de Claude (pedido explícito de Carlos — no negociable)
 
 **Lead Game Designer + editor de la Biblia del Juego.** NO un tomador de dictado. En cada

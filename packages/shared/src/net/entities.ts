@@ -7,7 +7,8 @@ import type { EntityId } from '../domain/ids';
 
 /** Estado completo de una entidad (jugador). F0: posición + yaw. F1 (S1.8-H2): acento del pasaporte
  *  (identidad visible). Ola 2 M1: + velocidad (vx/vz) — el resume re-ancla la predicción con la
- *  MISMA inercia. Se envía en WELCOME/ENTITY_JOIN (cold path), NO en el DELTA por tick. */
+ *  MISMA inercia. v10 (D115): + estado VERTICAL (y altura integrada · vy · grounded) para el salto.
+ *  Se envía en WELCOME/ENTITY_JOIN (cold path), NO en el DELTA por tick. */
 export type EntityState = {
   id: EntityId;
   handle: string;
@@ -18,11 +19,19 @@ export type EntityState = {
   yaw: number;
   vx: number;
   vz: number;
+  /** Altura integrada (v10): en SUELO = altura del terreno; en el AIRE, la posición vertical del salto. */
+  y: number;
+  /** Velocidad vertical (v10): 0 en suelo, >0 subiendo, <0 cayendo. Viaja para reconciliar sin snap. */
+  vy: number;
+  /** En el suelo (v10): DERIVADO por el server cada tick; baseline de reconciliación (mispredecir el
+   *  grounded es causa nº1 de desync de salto). */
+  grounded: boolean;
 };
 
 /** Entidad en el hot path (DELTA): SIN handle — el nombre no cambia, no se reenvía cada tick.
  *  Lleva la velocidad (M1): con locomoción con peso, el replay de la reconciliación DEBE partir
- *  de la misma inercia que el server o la predicción diverge. */
+ *  de la misma inercia que el server o la predicción diverge. v10 (D115): + y/vy/grounded para que
+ *  el remoto se vea en el aire y la reconciliación vertical parta de la misma inercia. */
 export type DeltaEntity = {
   id: EntityId;
   x: number;
@@ -30,4 +39,7 @@ export type DeltaEntity = {
   yaw: number;
   vx: number;
   vz: number;
+  y: number;
+  vy: number;
+  grounded: boolean;
 };

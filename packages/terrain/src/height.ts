@@ -21,6 +21,7 @@ import { warpCoords } from './field/domainWarp';
 import { ridged, type RidgedParams } from './field/ridged';
 import { clearingFactor } from './originClearing';
 import { reliefAt } from './biome/relief';
+import { composeLakeTest } from './water';
 import { DEFAULT_TERRAIN, SUBSEED, type TerrainConfig } from './config';
 import type { Noise2, Vec3, HeightNormal } from './types';
 
@@ -78,12 +79,14 @@ export function heightAt(seed: number, x: number, z: number): number {
 }
 
 /**
- * Altura ACABADA del suelo (S4.1: == base). S4.2/S4.3 la completan: base modulada por bioma − talla de
- * río + conforme de camino, clampeada por el nivel de lago. Es la fuente ÚNICA de verdad de altura que
- * usan el mallado, el posado de scatter/POIs, la sim 2.5D del server y el `y` derivado del cliente.
+ * Altura ACABADA del suelo: base modulada por bioma + agua compuesta (D116). S4.3 en curso — hoy compone
+ * la CUENCA CONTENIDA del LAGO-TEST (P1/P2, `composeLakeTest`: fondo + labio que contiene el agua); P4
+ * sumará la talla de los ríos por drenaje y el conforme de camino. Es la fuente ÚNICA de verdad de altura
+ * que usan el mallado, el posado de scatter/POIs, la sim del server y el `y` derivado del cliente. La
+ * composición es smoothstep (C1) → `normalAt` sigue continua (sin costura de iluminación).
  */
 export function surfaceHeightAt(seed: number, x: number, z: number): number {
-  return heightAt(seed, x, z);
+  return composeLakeTest(seed, x, z, heightAt(seed, x, z));
 }
 
 /** Normal del terreno en (x, z) por gradiente analítico (dif. finitas). Escribe en `out` si se pasa. */

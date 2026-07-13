@@ -20,9 +20,9 @@ import type { AtmosphereParams, RGB } from './types';
 
 export type SeasonId = 'primavera' | 'verano' | 'otono' | 'invierno';
 
-/** Superficies que la estación tiñe. Agregar una = un dato más (ver cabecera). */
-export type SeasonSurface = 'sky' | 'ground' | 'foliage' | 'grass';
-export const SEASON_SURFACES: readonly SeasonSurface[] = ['sky', 'ground', 'foliage', 'grass'];
+/** Superficies que la estación tiñe. Agregar una = un dato más (ver cabecera). Nombres en INGLÉS (monolingüe). */
+export type SeasonSurface = 'sky' | 'ground' | 'foliage' | 'grass' | 'water';
+export const SEASON_SURFACES: readonly SeasonSurface[] = ['sky', 'ground', 'foliage', 'grass', 'water'];
 
 export type SeasonTints = Record<SeasonSurface, RGB>;
 
@@ -33,7 +33,13 @@ export type Season = {
   tints: SeasonTints;
 };
 
-/** Fuerza del tinte por superficie. El cielo es SUTIL (marca); suelo/vegetación cambian MÁS. */
+/**
+ * Fuerza del tinte por superficie. El cielo es SUTIL (marca); suelo/vegetación cambian MÁS.
+ * ESPACIO DE MEZCLA CANÓNICO = LINEAL: la mezcla base→estación (helper `composeSeasonTint`/`tintBySeason`
+ * de la escena, y los shaders de suelo/agua) opera en espacio LINEAL. Excepción documentada: el pasto y las
+ * rocas instanciadas hornean en sRGB a propósito (alimentan la variación OKLCH por-instancia; MED-14). Un
+ * elemento natural NUEVO adopta el canónico (lineal) vía el helper, no copia la excepción del vecino.
+ */
 export const SEASON_STRENGTH: Record<SeasonSurface, number> = {
   sky: 0.07,
   // ground BAJADO 0.42→0.28 (S4.2): con suelos POR BIOMA (nieve/arena/roja), un lavado verde/ocre fuerte
@@ -44,6 +50,9 @@ export const SEASON_STRENGTH: Record<SeasonSurface, number> = {
   // El PASTO tiene su propia superficie (Ola 2 M5): en otoño NO copia el naranja del follaje —
   // el pasto real se apaga hacia oliva/pajizo pero sigue VERDE (pedido de Carlos).
   grass: 0.85,
+  // El AGUA (S4.3/D116) respira la estación como todo lo natural (D117): el color base lo pone el BIOMA
+  // (3 familias, `waterBaseAt`), y la estación lo desplaza con esta fuerza (moderada, deja mandar al bioma).
+  water: 0.3,
 };
 
 export type SeasonKeyframe = { t: number; season: Season };
@@ -57,6 +66,7 @@ export const SEASONS: Record<SeasonId, Season> = {
       ground: hexToRGB('#2a6d36'),
       foliage: hexToRGB('#288a17'),
       grass: hexToRGB('#379a41'),
+      water: hexToRGB('#3f8a92'), // teal fresco de deshielo
     },
   },
   verano: {
@@ -67,6 +77,7 @@ export const SEASONS: Record<SeasonId, Season> = {
       ground: hexToRGB('#285731'),
       foliage: hexToRGB('#2c6b3a'),
       grass: hexToRGB('#2f7c3c'),
+      water: hexToRGB('#2f7d8a'), // azul-teal más hondo de verano
     },
   },
   otono: {
@@ -78,6 +89,7 @@ export const SEASONS: Record<SeasonId, Season> = {
       // El follaje sí se dora; el pasto solo se APAGA hacia oliva (verde con un toque ámbar).
       foliage: hexToRGB('#b0912a'),
       grass: hexToRGB('#5f7530'),
+      water: hexToRGB('#41707a'), // teal más gris/turbio de otoño
     },
   },
   invierno: {
@@ -88,6 +100,7 @@ export const SEASONS: Record<SeasonId, Season> = {
       ground: hexToRGB('#2b343c'),
       foliage: hexToRGB('#334943'),
       grass: hexToRGB('#3a5145'),
+      water: hexToRGB('#2b4a58'), // acero azul frío y oscuro de invierno
     },
   },
 };

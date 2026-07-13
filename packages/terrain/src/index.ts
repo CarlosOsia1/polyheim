@@ -13,6 +13,7 @@ export * from './field/ridged';
 export * from './config';
 export * from './originClearing';
 export * from './height';
+export * from './water';
 export * from './chunk';
 export * from './biome/types';
 export * from './biome/catalog';

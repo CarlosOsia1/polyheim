@@ -12,6 +12,7 @@ import { bakeFoliageTint, createFoliageMaterial } from './scatter/scatterMateria
 import { SPECIES } from './chunks/scatterSpecies';
 import { getNetClient } from '../net/useNet';
 import Scatter from './Scatter';
+import Water from './Water';
 
 /**
  * Scene — contenido de la primera escena de OSIA (S0.2).
@@ -199,6 +200,9 @@ export function Scene() {
       <Forest trees={trees} />
 
       <Scatter />
+
+      {/* Superficie del lago-test (S4.3/D116, P2). El vaso lo talló P1 en el terreno. */}
+      <Water />
     </group>
   );
 }

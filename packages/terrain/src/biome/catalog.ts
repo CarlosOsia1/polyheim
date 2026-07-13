@@ -28,6 +28,18 @@ export const SOIL_BASES: Record<SoilBaseId, string> = {
   desierto: '#cbb488', // dorado cálido de arena
 };
 
+/**
+ * Color BASE del AGUA por familia de bioma (S4.3/D116) — el agua reacciona al bioma como todo lo natural
+ * (regla D-agua). 3 familias que reflejan las 3 bases de suelo (regla de Carlos): agua clara teal en lo
+ * templado, fría pálida en tundra, turbia verde-teal en desierto. La ESTACIÓN la desplaza aparte
+ * (superficie 'agua' en @polyheim/atmosphere). Afinable como dato (sin tocar lógica).
+ */
+export const WATER_BASES: Record<SoilBaseId, string> = {
+  templado: '#3d7d86', // teal clara (lagos templados)
+  tundra: '#6f92a6', //   fría pálida azul-gris (deshielo/glacial)
+  desierto: '#4a7d70', // turbia verde-teal (oasis)
+};
+
 // Relieve por bioma (S4.2-H2): amplitud/cordillera en metros; mountain 0..1; gain rugosidad; baseBias
 // elevación (m). El carácter (llano/rodante/montañoso, suave/rugoso, bajo/alto) sale de estos 5
 // parámetros; se mezclan por pesos continuos (`reliefAt`). Punto de partida afinable/congelable (panel H7).

@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useKeyboardControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { applyMovement, MAX_INPUT_DT_S, WORLD_OBSTACLES, type HeightSampler, type Obstacle } from '@polyheim/shared';
+import { applyMovement, MAX_INPUT_DT_S, WORLD_OBSTACLES, type HeightSampler, type MoveState, type Obstacle } from '@polyheim/shared';
 import { surfaceHeightAt, treeCollidersNearInto } from '@polyheim/terrain';
 import { getNetClient } from '../net/useNet';
 import { isChatTyping } from '../net/store';
@@ -91,14 +91,15 @@ export default function Player() {
   const lookAt = useRef(new THREE.Vector3()).current;
   // Estado cinemático reconciliado (server + replay). Con locomoción con peso (M1) el replay parte
   // de la MISMA posición Y velocidad autoritativas; en modo local, la velocidad persiste entre frames.
-  const recon = useRef({ x: 0, z: 0, vx: 0, vz: 0 }).current;
+  // v10 (D115): + eje VERTICAL (y/vy/grounded/coyote/buffer) para predecir el salto igual que el server.
+  const recon = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false }).current;
   // Animación procedural (M3): partes del cuerpo + estado de la marcha (sin alloc por frame).
   const parts = useRef<AvatarParts>({ outer: null, body: null, cloak: null, spark: null });
   const motion = useRef(createAvatarMotionState()).current;
   // Input a tasa fija (M4): dt acumulado aún no enviado + preview local de ese tramo.
   const sendAccum = useRef(0);
-  const preview = useRef({ x: 0, z: 0, vx: 0, vz: 0 }).current;
-  const inputScratch = useRef({ f: 0, r: 0, yaw: 0, sprint: false }).current; // §7: sin literales por frame
+  const preview = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false }).current;
+  const inputScratch = useRef({ f: 0, r: 0, yaw: 0, sprint: false, jump: false }).current; // §7: sin literales por frame
   // Cámara con oclusión (M4): rayo mirada→cámara y distancia suavizada.
   const camRay = useRef(new THREE.Vector3()).current;
   const camDist = useRef(CAM_DIST);
@@ -108,6 +109,9 @@ export default function Player() {
   const flyInput = useRef<FlyInput>({ f: 0, r: 0, yaw: 0, up: 0 }).current;
   const flying = useRef(false);
   const wasGod = useRef(false);
+  // Salto (v10): flanco de Espacio latido hasta el próximo envío + estado previo de la tecla (para el edge).
+  const jumpQueued = useRef(false);
+  const prevJumpKey = useRef(false);
   // Zoom estilo OptiFine (tecla C, NATIVO): FOV base del canvas + sensibilidad escalada al hacer zoom.
   const zoomHeld = useRef(false);
   const zoomAmt = useRef(0); // 0..1 suavizado: gobierna FOV, adelanto de cámara y ocultado del avatar
@@ -222,6 +226,12 @@ export default function Player() {
     const god = GOD_ALLOWED && isGod();
     const isFlying = god && flying.current;
 
+    // Salto (v10): flanco de subida de Espacio en modo NORMAL (en god, Espacio VUELA). Se late hasta el
+    // próximo envío (sobrevive al coalescing 60→20 Hz); el server valida el suelo → jamás salto aéreo.
+    const jumpKeyDown = !inputLocked && !god && k.jump === true;
+    if (jumpKeyDown && !prevJumpKey.current) jumpQueued.current = true;
+    prevJumpKey.current = jumpKeyDown;
+
     // Heading objetivo del cuerpo: hacia donde se mueve (el giro con damping lo aplica M3 abajo).
     let targetHeading: number | null = null;
     if (moving) {
@@ -238,7 +248,10 @@ export default function Player() {
       // viva la conexión (el vuelo es puramente local). A pie o en normal se envía el input real, así el
       // servidor sigue tu posición y los demás jugadores te ven caminar.
       if (isFlying) net.sendInput(0, 0, yaw.current, sendAccum.current, false);
-      else net.sendInput(f, r, yaw.current, sendAccum.current, sprint);
+      else {
+        net.sendInput(f, r, yaw.current, sendAccum.current, sprint, jumpQueued.current);
+        jumpQueued.current = false; // el flanco de salto se consume al enviarlo (una pulsación = un salto)
+      }
       sendAccum.current = 0;
     }
 
@@ -278,6 +291,7 @@ export default function Player() {
         inputScratch.r = r;
         inputScratch.yaw = yaw.current;
         inputScratch.sprint = sprint;
+        inputScratch.jump = false; // en god-walk no se salta (la altura se re-pega al relieve abajo)
         applyMovement(local, inputScratch, dt, obstaclesAround(net.worldSeed, local.x, local.z), sampler);
         local.y = surfaceHeightAt(net.worldSeed, local.x, local.z);
       }
@@ -298,6 +312,15 @@ export default function Player() {
         recon.z = ss.z;
         recon.vx = ss.vx;
         recon.vz = ss.vz;
+        // Eje VERTICAL (v10): ancla el estado autoritativo del salto (y/vy/grounded). Las ventanas de
+        // coyote/buffer NO viajan por red → se reconstruyen replayando `pending`; airborne al ancla =
+        // fuera de coyote (Infinity), salvo que la transición al aire caiga dentro de la ventana de replay.
+        recon.y = ss.y;
+        recon.vy = ss.vy;
+        recon.grounded = ss.grounded;
+        recon.airTime = ss.grounded ? 0 : Infinity;
+        recon.jumpBuffer = Infinity;
+        recon.jumpHeld = false;
         for (const inp of net.pending) applyMovement(recon, inp, inp.dt, obstaclesAround(net.worldSeed, recon.x, recon.z), sampler);
         // Preview del tramo coalescido AÚN no enviado (M4): continuidad exacta — al enviarse, ese
         // mismo dt entra a `pending` y el preview se vuelve replay. Render de 120/144 Hz suave.
@@ -305,15 +328,26 @@ export default function Player() {
         preview.z = recon.z;
         preview.vx = recon.vx;
         preview.vz = recon.vz;
+        preview.y = recon.y;
+        preview.vy = recon.vy;
+        preview.grounded = recon.grounded;
+        preview.airTime = recon.airTime;
+        preview.jumpBuffer = recon.jumpBuffer;
+        preview.jumpHeld = recon.jumpHeld;
         if (sendAccum.current > 0) {
           inputScratch.f = f;
           inputScratch.r = r;
           inputScratch.yaw = yaw.current;
           inputScratch.sprint = sprint;
+          inputScratch.jump = jumpQueued.current; // el flanco aún no enviado se predice YA (salto inmediato)
           applyMovement(preview, inputScratch, sendAccum.current, obstaclesAround(net.worldSeed, preview.x, preview.z), sampler);
         }
         absX = preview.x;
         absZ = preview.z;
+        // v10: la altura del jugador local ya NO se deriva del terreno — se INTEGRA (salto/gravedad). La
+        // predicción es determinista (mismo dt del replay que el server) → sin snap vertical, igual que
+        // el horizontal; el offset de suavizado ante pérdida de paquetes se añade en P4 si los ojos lo piden.
+        absY = preview.y;
       } else {
         // Sin servidor todavía: dead-reckoning local por frame (misma función pura). Corre TAMBIÉN
         // sin input: con peso, al soltar las teclas hay que seguir frenando (la velocidad persiste
@@ -326,19 +360,23 @@ export default function Player() {
         // (jamás reescrita durante el vuelo) → un deslizamiento fantasma. No-op en el flujo normal.
         recon.vx = preview.vx;
         recon.vz = preview.vz;
+        // Pre-servidor: pegado al relieve (aún no hay salto en red) → mantiene la sim 3D en tierra.
+        recon.y = g.position.y;
+        recon.vy = 0;
+        recon.grounded = true;
         inputScratch.f = f;
         inputScratch.r = r;
         inputScratch.yaw = yaw.current;
         inputScratch.sprint = sprint;
+        inputScratch.jump = false;
         applyMovement(recon, inputScratch, dt, obstaclesAround(net.worldSeed, recon.x, recon.z), sampler);
         absX = recon.x;
         absZ = recon.z;
         preview.vx = recon.vx;
         preview.vz = recon.vz;
+        // Pre-servidor la altura se DERIVA del relieve (2.5D); el salto en red arranca con el WELCOME.
+        absY = surfaceHeightAt(net.worldSeed, absX, absZ);
       }
-      // Posado sobre el relieve procedural (F4 S4.1): la altura se DERIVA de (x,z) ABSOLUTOS con la MISMA
-      // función determinista que usa el server para el freno de pendiente (sim 2.5D).
-      absY = surfaceHeightAt(net.worldSeed, absX, absZ);
     }
     wasGod.current = god;
 

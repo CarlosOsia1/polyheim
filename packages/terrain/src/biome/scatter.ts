@@ -11,6 +11,7 @@
 import { mulberry32 } from '@polyheim/atmosphere';
 import { biomeAt } from './cells';
 import { slopeAt, surfaceHeightAt } from '../height';
+import { waterLevelAt } from '../water';
 import { hash2i } from '../noise/hash';
 import { chunkIndex, CHUNK_SIZE } from '../chunk';
 
@@ -77,6 +78,9 @@ export function scatterChunkInto(out: ScatterInstance[], seed: number, cx: numbe
       const c2 = rng();
 
       if (slopeAt(seed, wx, wz) > chosen.maxSlope) continue;
+      // No sembrar DENTRO del agua (D116): ni árboles ni pasto ni rocas en el lago. El check va DESPUÉS de
+      // consumir todo el rng (como la pendiente) → el stream determinista no cambia; solo se omite el push.
+      if (waterLevelAt(seed, wx, wz) !== null) continue;
 
       out.push({ species: chosen.id, x: wx, y: surfaceHeightAt(seed, wx, wz), z: wz, scale, rotY, c0, c1, c2 });
     }

@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { seasonAt } from '@polyheim/atmosphere';
 import { subscribePerf, getPerf, type PerfStats } from './perfStore';
-import { worldClock } from './worldClockRuntime';
+import { worldClock, setTimeOfDay, setPaused, resetClock } from './worldClockRuntime';
 import { biomeTracker } from './biomeTracker';
 import { scatterDebug } from './scatter/scatterDebug';
 
@@ -58,8 +58,20 @@ export default function PerfHUD() {
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
+    // Teclas de DEV. La hora ([ ] p 0) toma el reloj en modo `manual` (local, solo para inspección
+    // visual — no toca el server ni el determinismo); `0` la devuelve al reloj del server.
     function onKey(e: KeyboardEvent) {
-      if (e.key === '`') setVisible((v) => !v);
+      if (e.key === '`') {
+        setVisible((v) => !v);
+      } else if (e.key === '[') {
+        setTimeOfDay(worldClock.tod - 1 / 24); // −1 h (mantener presionado = barrer hacia atrás)
+      } else if (e.key === ']') {
+        setTimeOfDay(worldClock.tod + 1 / 24); // +1 h (barrer hasta 12:00 = mediodía como la referencia)
+      } else if (e.key === 'p' || e.key === 'P') {
+        setPaused(!worldClock.paused); // congela/reanuda el momento
+      } else if (e.key === '0') {
+        resetClock(); // vuelve al tiempo REAL del server
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -106,7 +118,7 @@ export default function PerfHUD() {
         value={scatterDebug.fadeLegacy ? 'LEGADO·dither' : 'determinista'}
         color={scatterDebug.fadeLegacy ? C_WARN : C_OK}
       />
-      <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · 9 fade A/B</div>
+      <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · [ ] hora · p pausa · 0 real · 9 fade</div>
     </div>
   );
 }

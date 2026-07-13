@@ -4,6 +4,53 @@
 > `registro-decisiones.md` y aquí se marca resuelta.
 > Prioridad: 🔴 estructural (bloquea otros documentos) · 🟠 importante · 🟢 puede esperar.
 
+## 🚧 ESTADO DE F1 (CÓDIGO) — por dónde vamos (actualizado S5, 2026-07-12)
+
+> **Para una sesión nueva: esto es lo que está EN CURSO en el código.** El detalle de cada
+> decisión vive en `registro-decisiones.md` (D104–D117). Verificar SIEMPRE con
+> `pnpm typecheck && pnpm test` en la raíz (hoy: 8/8 · 8/8) + build del cliente. Los cambios
+> están en el working tree (Claude no commitea; Carlos decide).
+
+**✅ HECHO Y CONFIRMADO (ojos de Carlos):**
+- **Gate de paridad visual** (D113): El Mundo se reconoce en Polyheim.
+- **Parpadeo de árboles** muerto (D112: render absoluto por piso, sin floating-origin).
+- **SALTO / gravedad (D20 → D115): COMPLETO.** Sim 3D-vertical (`applyMovement3D`), protocolo
+  **v10** (bit de salto en INPUT + `y/vy/grounded` en entidades), predicción/reconciliación sin
+  snap. Carlos: «me encanta». Rol en combate = **evasión POSICIONAL** (esquiva ataques bajos por
+  estar en el aire, SIN i-frames); el pago se siente en F2. Pulidos opcionales pendientes (aterrizaje
+  pesado, slide activo en pendiente, preset expresivo, Hermite de remotos).
+
+**🚧 EN CURSO — AGUA + NADO (D116 arquitectura · D117 regla bioma/estación). Plan por fases:**
+- ✅ **P0** esqueleto de API: `waterLevelAt(seed,x,z)` en `@polyheim/terrain` (fuente única, determinista).
+- ✅ **P1** LAGO-TEST = **cuenca CONTENIDA** (fondo hundido + labio que contiene el agua, `composeLakeTest`
+  en `water.ts`; golden de determinismo + contención). Está en **(130,−30)**, ~133 m del spawn.
+  *(El «lago flotante» que vio Carlos se arregló: el labio queda sobre el nivel en todo el perímetro.)*
+- ✅ **P2 → REESCRITO con DEPTH-BUFFER (D118), ✅ CONFIRMADO por Carlos** («me encanta»): clon del asset Unity
+  «Low Poly Water 100% GPU». `MeshBasicNodeMaterial` UNLIT; profundidad en metros (ruta viewZ) + **refracción**
+  (se ve el fondo) + **espuma de intersección** (Roystan) + **olas Gerstner por zonas** + recorte de orilla
+  **CONFORMADO al terreno por depth** (mató el «gran problema» del disco analítico que no casaba con la malla) +
+  **rocas** que el depth envuelve con espuma + `pass({samples:0})`+**FXAA** en AtmosphereFX. Paleta **DERIVA del
+  bioma+estación** (`waterBaseAt`, superficie `'water'`; D117/D119). Bugs corregidos: psicodélico bajo el agua,
+  manchones de espuma en hondo. Perillas de espuma/olas/paleta 🟡 (se siguen afinando con los ojos de Carlos).
+- ✅ **ARQUITECTURA REVISADA (D119): veredicto «SANA»** — refactor aplicado (código muerto borrado, `tintBySeason`
+  reusado como patrón vivo, `waterBaseAt` puro, `'agua'`→`'water'`); + **garantía «nunca más»** de D117 (regla dura
+  en CLAUDE.md + guardrail en `cells.test.ts`). El agua es la plantilla honesta que los arbustos/props copiarán.
+- ⏳ **SIGUIENTE:** (a) rematar el LOOK del agua con los ojos de Carlos (espuma/olas/paleta); (b) **P3 = el NADO**
+  (moveMode suelo/aire/agua derivado+almacenado que VIAJA por el wire como `grounded`, flotación amortiguada+
+  clampeada, `WATER_DRAG` ~0.5, `SWIM_SPEED` 2.5 m/s, salto deshabilitado en agua + exit-hop, sin atacar D46 —
+  **YA investigado**; síntesis completa, listo para implementar sobre `applyMovement3D`).
+- ⬜ **P4** ríos por drenaje (agua procedural REAL; regiones fluviales 512 m + Red Blob + Priority-Flood;
+  el lago-test es un PUENTE) · **P5** cascadas + enlace canónico Lago Espejo/Manso (D52) por stamp Capa 2.
+
+**📋 PENDIENTES DE F1 (tras agua+nado):** semilla/máscara circular del P1 (D99) · sonido ambiente (D102) ·
+Electron (D106). Luego **F2** (combate/parry EN RED — el riesgo nº1 de diseño).
+
+**📝 PENDIENTES DE DOC (mantener la biblia coherente con el código):**
+- **doc 05-combate:** matriz de defensa (salto = evasión posicional de ataques bajos, sin i-frames — D115).
+- **doc 22-arquitectura:** netcode vertical v10 (D115).
+- **doc 03-generacion + D99:** hidrología PROCEDURAL para F1 (D116 actualiza el ORDEN de D99); cuerpos con
+  nombre (Lago Espejo/el Manso, D52) por stamp de Capa 2 → anotar en D52.
+
 ## Identidad del proyecto
 
 - ~~✅ **P-I1. Nombre** — RESUELTA (provisional): **Polyheim Online** (→ A8).~~

@@ -43,7 +43,7 @@ import {
 import { applyServerAtmosphere } from '../world/atmosphereRuntime';
 import { reportServerOffset } from './serverClock';
 
-export type Sample = { t: number; x: number; z: number; yaw: number };
+export type Sample = { t: number; x: number; z: number; yaw: number; y?: number; grounded?: boolean };
 type Remote = { handle: string; accentColor: string; buffer: Sample[] };
 
 const HANDLES = [
@@ -129,8 +129,9 @@ export class NetClient {
   /** Semilla global del mundo (llega en WELCOME, F4 S4.1). Antes del WELCOME, el default del contrato:
    *  el claro-origen coincide por ser el mismo seed. Se usa para derivar la altura del terreno. */
   worldSeed: number = DEFAULT_WORLD_SEED;
-  /** Estado autoritativo propio (posición + velocidad): ancla del replay de la reconciliación. */
-  serverSelf: { x: number; z: number; yaw: number; vx: number; vz: number } | null = null;
+  /** Estado autoritativo propio (posición + velocidad + eje VERTICAL v10): ancla del replay de la
+   *  reconciliación. y/vy/grounded viajan para reconciliar el salto sin snap (los usa el render en P2). */
+  serverSelf: { x: number; z: number; yaw: number; vx: number; vz: number; y: number; vy: number; grounded: boolean } | null = null;
 
   /** Callbacks de voz (los conecta MeshVoice; NetClient sólo transporta, sin lógica WebRTC). */
   onVoiceSignal: ((srcId: number, kind: number, payload: string) => void) | null = null;
@@ -151,7 +152,7 @@ export class NetClient {
   private attempts = 0;
   private seq = 0;
   /** Inputs enviados aún NO confirmados por el server (se re-aplican en la reconciliación). */
-  pending: { seq: number; f: number; r: number; yaw: number; dt: number; sprint: boolean }[] = [];
+  pending: { seq: number; f: number; r: number; yaw: number; dt: number; sprint: boolean; jump: boolean }[] = [];
   ackSeq = 0; // último seq que el server confirmó haber procesado (del DELTA)
   private resumeToken: string | null = ssGet(SS_TOKEN); // re-adoptar la entidad (sobrevive al reload)
   private epoch = 0; // invalida intentos de conexión en vuelo (StrictMode / carreras async)
@@ -274,12 +275,12 @@ export class NetClient {
         resetAux(); // limpia voz/burbujas de la sesión anterior
         for (const e of msg.entities) {
           if (e.id === msg.selfId)
-            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz };
+            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded };
           else
             this.remotes.set(e.id, {
               handle: e.handle,
               accentColor: e.accentColor,
-              buffer: [{ t: performance.now(), x: e.x, z: e.z, yaw: e.yaw }],
+              buffer: [{ t: performance.now(), x: e.x, z: e.z, yaw: e.yaw, y: e.y, grounded: e.grounded }],
             });
         }
         applyServerAtmosphere(msg.atmosphere.biome, msg.atmosphere.weather); // sync de clima al entrar
@@ -294,7 +295,7 @@ export class NetClient {
         const now = performance.now();
         for (const e of msg.entities) {
           if (e.id === this.selfId) {
-            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz };
+            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded };
             continue;
           }
           let r = this.remotes.get(e.id);
@@ -304,7 +305,7 @@ export class NetClient {
             this.remotes.set(e.id, r);
             this.publish();
           }
-          r.buffer.push({ t: now, x: e.x, z: e.z, yaw: e.yaw });
+          r.buffer.push({ t: now, x: e.x, z: e.z, yaw: e.yaw, y: e.y, grounded: e.grounded });
           if (r.buffer.length > BUFFER_MAX) r.buffer.shift();
         }
         // Reconciliación: descartar los inputs que el server ya confirmó (seq <= ackSeq).
@@ -318,7 +319,7 @@ export class NetClient {
           this.remotes.set(e.id, {
             handle: e.handle,
             accentColor: e.accentColor,
-            buffer: [{ t: performance.now(), x: e.x, z: e.z, yaw: e.yaw }],
+            buffer: [{ t: performance.now(), x: e.x, z: e.z, yaw: e.yaw, y: e.y, grounded: e.grounded }],
           });
           this.publish();
         }
@@ -364,16 +365,16 @@ export class NetClient {
     }
   }
 
-  sendInput(f: number, r: number, yaw: number, dt: number, sprint: boolean): void {
+  sendInput(f: number, r: number, yaw: number, dt: number, sprint: boolean, jump = false): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.selfId === null) return;
     this.seq++;
     // El server integra `dtMs / 1000`; el replay local debe usar EXACTAMENTE ese mismo valor
     // (dt*1000/1000 difiere de dt en ~1 ulp a veces) — autoridad y predicción, bit a bit (QA M5).
     const dtMs = dt * 1000;
-    this.pending.push({ seq: this.seq, f, r, yaw, dt: dtMs / 1000, sprint }); // replay de reconciliación
+    this.pending.push({ seq: this.seq, f, r, yaw, dt: dtMs / 1000, sprint, jump }); // replay de reconciliación
     // Cap del backlog: si el server dejó de confirmar (stall), no dejar crecer `pending` sin fin.
     if (this.pending.length > MAX_PENDING) this.pending.splice(0, this.pending.length - MAX_PENDING);
-    this.ws.send(encode({ op: C2S.INPUT, seq: this.seq, f, r, yaw, dtMs, sprint }));
+    this.ws.send(encode({ op: C2S.INPUT, seq: this.seq, f, r, yaw, dtMs, sprint, jump }));
   }
 
   sendChat(text: string): void {
@@ -421,6 +422,8 @@ export class NetClient {
       out.x = first.x;
       out.z = first.z;
       out.yaw = first.yaw;
+      out.y = first.y; // v10: altura del salto (para render en el aire)
+      out.grounded = first.grounded;
       return true;
     }
     for (let i = 0; i < buf.length - 1; i++) {
@@ -432,6 +435,9 @@ export class NetClient {
         out.t = renderTime;
         out.x = a.x + (b.x - a.x) * k;
         out.z = a.z + (b.z - a.z) * k;
+        // v10: altura del salto interpolada (chorda la parábola a 20 Hz; Hermite con vy = mejora de P4).
+        out.y = (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * k;
+        out.grounded = (a.grounded ?? true) && (b.grounded ?? true); // en el aire si CUALQUIER extremo lo está
         // Yaw es un ángulo: interpolar por el ARCO CORTO (normalizar el delta a [-π, π]). Sin esto,
         // cruzar ±π gira el camino largo (~360° fantasma) y desalinea el audio espacial del remoto.
         let dyaw = b.yaw - a.yaw;
@@ -446,6 +452,8 @@ export class NetClient {
     out.x = last.x;
     out.z = last.z;
     out.yaw = last.yaw;
+    out.y = last.y; // v10
+    out.grounded = last.grounded;
     return true;
   }
 

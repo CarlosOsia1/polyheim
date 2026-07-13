@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { biomeWeightsAtInto, biomeAt, biomeWeights } from './cells';
-import { TERRAIN_BIOMES } from './catalog';
+import { biomeWeightsAtInto, biomeAt, biomeWeights, waterBaseAt } from './cells';
+import { TERRAIN_BIOMES, WATER_BASES, SOIL_BASES } from './catalog';
 
 /**
  * Selección por CELDAS (Voronoi + Perlin, S4.2): pesos válidos (Σ=1), deterministas, CONTINUOS (kernel
@@ -74,4 +74,29 @@ test('biomeWeights (versión que asigna) coincide con biomeWeightsAtInto', () =>
   const into = new Float64Array(N);
   biomeWeightsAtInto(into, SEED, 777, -333);
   assert.deepEqual([...biomeWeights(SEED, 777, -333)], [...into]);
+});
+
+/**
+ * GUARDRAIL D117 (regla «todo elemento natural reacciona a BIOMA»): un elemento natural NO puede existir sin
+ * su color por familia de bioma. Los Record<SoilBaseId,…> ya lo fuerzan en compilación; este test lo BLINDA en
+ * runtime (atrapa type-escapes) y fija el contrato FAMILY-ONLY de `waterBaseAt`. Si mañana se añade una familia
+ * de bioma sin su color de AGUA (o de SUELO), esto ROMPE — para que «lo del agua» (olvidar el bioma) no se repita.
+ */
+test('D117: TODA familia de bioma tiene color de AGUA y de SUELO (ningún natural sin bioma)', () => {
+  const families = new Set(TERRAIN_BIOMES.map((b) => b.soil.base));
+  const hex = /^#[0-9a-fA-F]{6}$/;
+  for (const fam of families) {
+    assert.ok(WATER_BASES[fam], `familia de bioma '${fam}' SIN color de agua (WATER_BASES) → viola D117`);
+    assert.ok(hex.test(WATER_BASES[fam]), `WATER_BASES['${fam}'] no es hex válido: ${WATER_BASES[fam]}`);
+    assert.ok(SOIL_BASES[fam], `familia de bioma '${fam}' SIN color de suelo (SOIL_BASES)`);
+    assert.ok(hex.test(SOIL_BASES[fam]), `SOIL_BASES['${fam}'] no es hex válido: ${SOIL_BASES[fam]}`);
+  }
+});
+
+test('waterBaseAt: family-only determinista = WATER_BASES[bioma ganador] (fuente única del color base del agua)', () => {
+  for (const [x, z] of [[0, 0], [130, -30], [1234, -567], [-4000, 2500]] as const) {
+    const expected = WATER_BASES[biomeAt(SEED, x, z).soil.base];
+    assert.equal(waterBaseAt(SEED, x, z), expected, `waterBaseAt ≠ family-only en (${x},${z})`);
+    assert.equal(waterBaseAt(SEED, x, z), waterBaseAt(SEED, x, z), 'determinista');
+  }
 });

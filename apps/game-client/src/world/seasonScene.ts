@@ -39,9 +39,25 @@ export function currentSeasonTints(): SeasonTints {
 }
 
 /**
- * Tinta `material.color` mezclando su color natural (`base`) hacia el color de la estación para
- * esa `surface`, con la fuerza definida en SEASON_STRENGTH. Se aplica SIEMPRE (es color, no
- * movimiento: no se congela con prefers-reduced-motion).
+ * NÚCLEO del patrón «elemento natural respira la estación» (D117). Escribe en `out` (THREE.Color) el color
+ * natural `base` (que lo pone el BIOMA) mezclado hacia el tinte de la estación de esa `surface`, con la
+ * fuerza SEASON_STRENGTH[surface], en el espacio de mezcla CANÓNICO (LINEAL, ver seasons.ts). Se aplica
+ * SIEMPRE (es color, no movimiento: no se congela con prefers-reduced-motion).
+ *
+ * Out-param (no retorna Color nuevo) → CERO asignaciones en el hot path (§7). Sirve para CUALQUIER destino:
+ * un `material.color` (vía `tintBySeason`) o un THREE.Color que luego se sube a un uniform de node material
+ * (el AGUA). **Todo elemento natural nuevo (arbustos, nieve, props, ríos…) usa ESTE helper con su color base
+ * de bioma — no reimplementa la mezcla ni hardcodea colores (regla dura, ver CLAUDE.md).**
+ */
+export function composeSeasonTint(base: THREE.Color, surface: SeasonSurface, out: THREE.Color): void {
+  const tint = currentSeasonTints()[surface];
+  TMP.setRGB(tint[0], tint[1], tint[2], THREE.SRGBColorSpace);
+  out.copy(base).lerp(TMP, SEASON_STRENGTH[surface]);
+}
+
+/**
+ * Azúcar de `composeSeasonTint` para materiales con `.color` (una línea por mesh en su useFrame):
+ *   useFrame(() => tintBySeason(material, biomeBase, 'foliage'));
  */
 export function tintBySeason(
   // Estructural a propósito: solo toca `.color`, así sirve igual para MeshStandardMaterial y los
@@ -50,7 +66,5 @@ export function tintBySeason(
   base: THREE.Color,
   surface: SeasonSurface,
 ): void {
-  const tint = currentSeasonTints()[surface];
-  TMP.setRGB(tint[0], tint[1], tint[2], THREE.SRGBColorSpace);
-  material.color.copy(base).lerp(TMP, SEASON_STRENGTH[surface]);
+  composeSeasonTint(base, surface, material.color);
 }

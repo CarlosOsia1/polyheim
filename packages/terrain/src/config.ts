@@ -42,6 +42,12 @@ export const SUBSEED = {
   cellClimateH: 0xc2b2ae35,
   cellClimateA: 0x27d4eb2d,
   cellWarp: 0x9e3779b9,
+  // Agua (S4.3 / D116): descorrelacionan la red fluvial y la siembra de cuencas de lago del resto.
+  river: 0x6a09e667,
+  lakeBasin: 0xbb67ae85,
+  // Forma ORGÁNICA de la orilla del lago (S5): warp determinista de la distancia radial → el cuerpo del
+  // agua deja de ser un círculo. Sub-stream propio para no heredar patrones de otra capa.
+  lakeShore: 0x94d049bb,
 } as const;
 
 /** Configuración por defecto — punto de partida afinable/congelable. */

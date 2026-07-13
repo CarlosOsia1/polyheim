@@ -19,13 +19,14 @@ import {
   type EntityState,
   type DeltaEntity,
   type HeightSampler,
+  type MoveState,
   type Obstacle,
 } from '@polyheim/shared';
 import { treeCollidersNearInto } from '@polyheim/terrain';
 
 /** Input encolado del cliente (con su propio dt) — el tick los drena en orden de seq. `sprint`
  *  opcional (ausente = caminar) como en MoveInput; el handler siempre lo fija desde el INPUT. */
-export type QueuedInput = { seq: number; f: number; r: number; yaw: number; dt: number; sprint?: boolean };
+export type QueuedInput = { seq: number; f: number; r: number; yaw: number; dt: number; sprint?: boolean; jump?: boolean };
 
 export type EntityRuntime = {
   state: EntityState;
@@ -35,6 +36,12 @@ export type EntityRuntime = {
   token: string; // resume token: re-adoptar la entidad en una reconexión (grace window)
   disconnected: boolean; // true mientras espera reconexión (no la borramos de inmediato)
   voiceFlags: number; // último estado de voz (mic/hablando/sordo) → sync al que entra
+  // Estado de coyote/buffer del salto (v10, D115): server-side, NO viaja por red (se re-deriva del replay
+  // en el cliente). Persiste entre ticks para las ventanas de gracia; el resto del estado vertical
+  // (y/vy/grounded) sí viaja y vive en `state`.
+  airTime: number;
+  jumpBuffer: number;
+  jumpHeld: boolean;
 };
 
 const AOI_ENTER_SQ = AOI_ENTER_M * AOI_ENTER_M;
@@ -50,7 +57,9 @@ export class Instance {
   readonly entities = new Map<EntityId, EntityRuntime>();
   /** viewerId → ids de entidades actualmente visibles para ese viewer (AOI con histéresis). */
   private readonly visible = new Map<EntityId, Set<EntityId>>();
-  private readonly scratch = { x: 0, z: 0, vx: 0, vz: 0 }; // reutilizado en step() (cero asignaciones/tick)
+  // Reutilizado en step() (cero asignaciones/tick). v10: incluye el eje vertical + caché de coyote/buffer;
+  // el salto/gravedad solo se activan si hay `sampler` (prod) — sin él (tests), la sim ignora `y` (2.5D).
+  private readonly scratch: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false };
   /** Buffer reutilizado por visibleDeltaFor (§7: cero asignaciones/tick con roster estable). */
   private readonly deltaScratch: DeltaEntity[] = [];
   /** Muestreador de altura del mundo (F4 S4.1): la sim 2.5D lo usa para el freno de pendiente.
@@ -89,14 +98,19 @@ export class Instance {
     spawn: { x: number; z: number },
     token: string,
   ): EntityRuntime {
+    // v10: nace PEGADO al terreno (y = altura del suelo si hay sampler; 0 en tests 2D), grounded.
+    const y = this.sampler ? this.sampler(spawn.x, spawn.z) : 0;
     const rt: EntityRuntime = {
-      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0 },
+      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true },
       inputs: [],
       lastSeq: 0,
       simBank: SIM_BANK_CAP_S, // arranca lleno: los primeros inputs entran sin espera
       token,
       disconnected: false,
       voiceFlags: 0,
+      airTime: 0,
+      jumpBuffer: Infinity,
+      jumpHeld: false,
     };
     this.entities.set(id, rt);
     return rt;
@@ -112,6 +126,12 @@ export class Instance {
     return [...this.entities.values()].map((e) => ({ ...e.state }));
   }
 
+  /** Altura del terreno en (x,z) (v10): la usa el resume para re-pegar al suelo una entidad reubicada
+   *  por posición corrupta. Sin sampler (tests) → 0, coherente con la sim 2.5D. */
+  groundHeight(x: number, z: number): number {
+    return this.sampler ? this.sampler(x, z) : 0;
+  }
+
   /** Avanza la simulación un tick: procesa inputs por entidad hasta el crédito del token bucket. */
   step(): void {
     for (const rt of this.entities.values()) {
@@ -124,6 +144,14 @@ export class Instance {
       this.scratch.z = rt.state.z;
       this.scratch.vx = rt.state.vx;
       this.scratch.vz = rt.state.vz;
+      // Eje vertical (v10) + caché de coyote/buffer: se siembran desde el estado autoritativo y la
+      // persistencia del runtime, se procesan con la MISMA applyMovement y se escriben de vuelta.
+      this.scratch.y = rt.state.y;
+      this.scratch.vy = rt.state.vy;
+      this.scratch.grounded = rt.state.grounded;
+      this.scratch.airTime = rt.airTime;
+      this.scratch.jumpBuffer = rt.jumpBuffer;
+      this.scratch.jumpHeld = rt.jumpHeld;
       // Procesa inputs EN ORDEN con su propio dt (igual que el replay del cliente) MIENTRAS alcance
       // el crédito; lo que no alcanza QUEDA en cola para el próximo tick y NO se ackea (QA M5).
       // Honesto con hitch/ráfaga TCP: nada se descarta (se difiere 1-2 ticks, sin snap). Tramposo
@@ -147,6 +175,12 @@ export class Instance {
         rt.state.z = this.scratch.z;
         rt.state.vx = this.scratch.vx;
         rt.state.vz = this.scratch.vz;
+        rt.state.y = this.scratch.y ?? rt.state.y;
+        rt.state.vy = this.scratch.vy ?? 0;
+        rt.state.grounded = this.scratch.grounded ?? true;
+        rt.airTime = this.scratch.airTime ?? 0;
+        rt.jumpBuffer = this.scratch.jumpBuffer ?? Infinity;
+        rt.jumpHeld = this.scratch.jumpHeld ?? false;
       }
     }
   }
@@ -195,6 +229,9 @@ export class Instance {
             yaw: e.state.yaw,
             vx: e.state.vx,
             vz: e.state.vz,
+            y: e.state.y,
+            vy: e.state.vy,
+            grounded: e.state.grounded,
           };
         } else {
           slot.id = e.state.id;
@@ -203,6 +240,9 @@ export class Instance {
           slot.yaw = e.state.yaw;
           slot.vx = e.state.vx;
           slot.vz = e.state.vz;
+          slot.y = e.state.y;
+          slot.vy = e.state.vy;
+          slot.grounded = e.state.grounded;
         }
         n++;
       }

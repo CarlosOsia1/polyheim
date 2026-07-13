@@ -87,13 +87,30 @@ async function main(): Promise<void> {
 
   // 2) INPUT mueve la entidad (autoritativo)
   for (let i = 0; i < 16; i++) {
-    a.ws.send(encode({ op: C2S.INPUT, seq: i + 1, f: 1, r: 0, yaw: 0, dtMs: 50, sprint: false }));
+    a.ws.send(encode({ op: C2S.INPUT, seq: i + 1, f: 1, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: false }));
     await sleep(50);
   }
   await sleep(150);
   const me = findSelf(a.events, a.selfId);
   if (me && me.z < 5.5) ok(`INPUT mueve la entidad por el server (z=${me.z.toFixed(2)})`);
   else bad(`la entidad no se movió (${JSON.stringify(me)})`);
+
+  // 2.5) SALTO (v10, D115): un INPUT con jump eleva la `y` autoritativa y luego aterriza (grounded).
+  const groundedY = me?.y ?? 0;
+  let peakY = groundedY;
+  a.ws.send(encode({ op: C2S.INPUT, seq: 100, f: 0, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: true }));
+  for (let i = 0; i < 14; i++) {
+    a.ws.send(encode({ op: C2S.INPUT, seq: 101 + i, f: 0, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: false }));
+    await sleep(50);
+    const s = findSelf(a.events, a.selfId);
+    if (s) peakY = Math.max(peakY, s.y);
+  }
+  await sleep(150);
+  if (peakY > groundedY + 0.3) ok(`SALTO eleva la entidad por el server (pico +${(peakY - groundedY).toFixed(2)} m)`);
+  else bad(`el salto no elevó la entidad (pico +${(peakY - groundedY).toFixed(2)} m)`);
+  const landed = findSelf(a.events, a.selfId);
+  if (landed?.grounded) ok('SALTO: la entidad volvió al suelo (grounded)');
+  else bad(`no aterrizó (grounded=${landed?.grounded})`);
 
   // 3) segundo cliente → el primero recibe ENTITY_JOIN
   const mark = a.events.length;
