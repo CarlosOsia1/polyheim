@@ -312,15 +312,17 @@ export default function Player() {
         recon.z = ss.z;
         recon.vx = ss.vx;
         recon.vz = ss.vz;
-        // Eje VERTICAL (v10): ancla el estado autoritativo del salto (y/vy/grounded). Las ventanas de
-        // coyote/buffer NO viajan por red → se reconstruyen replayando `pending`; airborne al ancla =
-        // fuera de coyote (Infinity), salvo que la transición al aire caiga dentro de la ventana de replay.
+        // Eje VERTICAL (v10) + GRACIA (v11, D115 P4): ancla el estado autoritativo del salto (y/vy/grounded)
+        // Y la gracia de coyote/buffer (airTime/jumpBuffer/jumpHeld), que AHORA VIAJA por red. Antes se
+        // reconstruía como Infinity → si el ancla estaba en el aire, el cliente NO predecía el salto de
+        // coyote/buffer que el server SÍ ejecutaba → tirón vertical al reconciliar (RTT bajo). Sembrarla del
+        // ancla lo mata: la predicción parte del MISMO estado de gracia que el server.
         recon.y = ss.y;
         recon.vy = ss.vy;
         recon.grounded = ss.grounded;
-        recon.airTime = ss.grounded ? 0 : Infinity;
-        recon.jumpBuffer = Infinity;
-        recon.jumpHeld = false;
+        recon.airTime = ss.airTime;
+        recon.jumpBuffer = ss.jumpBuffer;
+        recon.jumpHeld = ss.jumpHeld;
         for (const inp of net.pending) applyMovement(recon, inp, inp.dt, obstaclesAround(net.worldSeed, recon.x, recon.z), sampler);
         // Preview del tramo coalescido AÚN no enviado (M4): continuidad exacta — al enviarse, ese
         // mismo dt entra a `pending` y el preview se vuelve replay. Render de 120/144 Hz suave.

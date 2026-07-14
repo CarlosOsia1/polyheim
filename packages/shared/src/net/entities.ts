@@ -26,6 +26,13 @@ export type EntityState = {
   /** En el suelo (v10): DERIVADO por el server cada tick; baseline de reconciliación (mispredecir el
    *  grounded es causa nº1 de desync de salto). */
   grounded: boolean;
+  /** GRACIA del salto (v11, D115 P4): tiempo en el aire para el COYOTE (s). Viaja para que la reconciliación
+   *  la siembre del ancla en vez de reconstruirla como Infinity → sin pop cuando el ancla está en el aire. */
+  airTime: number;
+  /** GRACIA del salto (v11): tiempo del salto BUFFEREADO pendiente (s); `Infinity` = ninguno. */
+  jumpBuffer: number;
+  /** GRACIA del salto (v11): el bit de salto estaba pulsado el tick anterior (para el FLANCO al reconciliar). */
+  jumpHeld: boolean;
 };
 
 /** Entidad en el hot path (DELTA): SIN handle — el nombre no cambia, no se reenvía cada tick.
@@ -42,4 +49,9 @@ export type DeltaEntity = {
   y: number;
   vy: number;
   grounded: boolean;
+  /** GRACIA del salto (v11): coyote (airTime, s) + buffer (jumpBuffer, s; Infinity=ninguno) + jumpHeld (flanco).
+   *  Viaja en el hot path para que la reconciliación del cliente NO reconstruya la gracia como Infinity (pop). */
+  airTime: number;
+  jumpBuffer: number;
+  jumpHeld: boolean;
 };

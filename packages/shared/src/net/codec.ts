@@ -125,6 +125,31 @@ class Reader {
   }
 }
 
+/**
+ * GRACIA del salto (v11, D115 P4): +3 bytes por entidad para reconciliar coyote/buffer sin pop, sin gastar un
+ * f64. Layout: 1 byte de FLAGS (bit0=grounded, bit1=jumpHeld) que reemplaza al viejo byte de grounded, + 1 byte
+ * `airTime` (ms, satura a 255 → coyote expirado, conductualmente idéntico a cualquier valor >COYOTE_S) + 1 byte
+ * `jumpBuffer` (ms, con 255 como CENTINELA de `Infinity` = sin buffer; finito clampa a [0,254], >JUMP_BUFFER_S no dispara).
+ */
+type Grace = { grounded: boolean; jumpHeld: boolean; airTime: number; jumpBuffer: number };
+function encU8ms(t: number): number {
+  return Math.min(255, Math.max(0, Math.round(t * 1000)));
+}
+function encJumpBuffer(t: number): number {
+  return Number.isFinite(t) ? Math.min(254, Math.max(0, Math.round(t * 1000))) : 255;
+}
+function encGrace(w: Writer, e: Grace): void {
+  w.u8((e.grounded ? 1 : 0) | (e.jumpHeld ? 2 : 0));
+  w.u8(encU8ms(e.airTime));
+  w.u8(encJumpBuffer(e.jumpBuffer));
+}
+function decGrace(rd: Reader): Grace {
+  const flags = rd.u8();
+  const airTime = rd.u8() / 1000;
+  const jb = rd.u8();
+  return { grounded: (flags & 1) !== 0, jumpHeld: (flags & 2) !== 0, airTime, jumpBuffer: jb === 255 ? Infinity : jb / 1000 };
+}
+
 /** Serializa un mensaje a binario (Uint8Array). */
 export function encode(msg: NetMessage): Uint8Array {
   const w = new Writer();
@@ -180,7 +205,7 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(e.vz);
         w.f64(e.y); // v10: estado vertical del salto
         w.f64(e.vy);
-        w.u8(e.grounded ? 1 : 0);
+        encGrace(w, e); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
       }
       w.str(msg.atmosphere.biome);
       w.str(msg.atmosphere.weather.kind);
@@ -201,7 +226,7 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(e.vz);
         w.f64(e.y); // v10: estado vertical del salto (hot path)
         w.f64(e.vy);
-        w.u8(e.grounded ? 1 : 0);
+        encGrace(w, e); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
       }
       break;
     case S2C.ENTITY_JOIN:
@@ -215,7 +240,7 @@ export function encode(msg: NetMessage): Uint8Array {
       w.f64(msg.entity.vz);
       w.f64(msg.entity.y); // v10: estado vertical del salto
       w.f64(msg.entity.vy);
-      w.u8(msg.entity.grounded ? 1 : 0);
+      encGrace(w, msg.entity); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
       break;
     case S2C.ENTITY_LEAVE:
       w.u32(msg.id);
@@ -317,7 +342,7 @@ export function decode<T extends NetMessage = NetMessage>(
             vz: rd.f64(),
             y: rd.f64(), // v10: estado vertical
             vy: rd.f64(),
-            grounded: rd.u8() === 1,
+            ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
           });
         }
         const biome = rd.str();
@@ -353,7 +378,7 @@ export function decode<T extends NetMessage = NetMessage>(
             vz: rd.f64(),
             y: rd.f64(), // v10: estado vertical (hot path)
             vy: rd.f64(),
-            grounded: rd.u8() === 1,
+            ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
           });
         return { op, tick, ackSeq, entities } as T;
       }
@@ -371,7 +396,7 @@ export function decode<T extends NetMessage = NetMessage>(
             vz: rd.f64(),
             y: rd.f64(), // v10: estado vertical
             vy: rd.f64(),
-            grounded: rd.u8() === 1,
+            ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
           },
         } as T;
       case S2C.ENTITY_LEAVE:

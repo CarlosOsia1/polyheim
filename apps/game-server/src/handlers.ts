@@ -161,9 +161,9 @@ async function onHello(world: World, conn: Conn, msg: HelloMsg): Promise<void> {
         prev.state.y = hub.groundHeight(sp.x, sp.z);
         prev.state.vy = 0;
         prev.state.grounded = true;
-        prev.airTime = 0;
-        prev.jumpBuffer = Infinity;
-        prev.jumpHeld = false;
+        prev.state.airTime = 0; // v11: la gracia vive en `state`; reubicado sin ventanas de salto colgando
+        prev.state.jumpBuffer = Infinity;
+        prev.state.jumpHeld = false;
       }
       conn.entityId = prev.state.id;
       clearHelloTimer(conn); // autenticado por resume

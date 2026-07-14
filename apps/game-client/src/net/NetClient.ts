@@ -131,7 +131,19 @@ export class NetClient {
   worldSeed: number = DEFAULT_WORLD_SEED;
   /** Estado autoritativo propio (posición + velocidad + eje VERTICAL v10): ancla del replay de la
    *  reconciliación. y/vy/grounded viajan para reconciliar el salto sin snap (los usa el render en P2). */
-  serverSelf: { x: number; z: number; yaw: number; vx: number; vz: number; y: number; vy: number; grounded: boolean } | null = null;
+  serverSelf: {
+    x: number;
+    z: number;
+    yaw: number;
+    vx: number;
+    vz: number;
+    y: number;
+    vy: number;
+    grounded: boolean;
+    airTime: number; // gracia del salto (v11): la reconciliación la siembra del ancla (sin pop)
+    jumpBuffer: number;
+    jumpHeld: boolean;
+  } | null = null;
 
   /** Callbacks de voz (los conecta MeshVoice; NetClient sólo transporta, sin lógica WebRTC). */
   onVoiceSignal: ((srcId: number, kind: number, payload: string) => void) | null = null;
@@ -267,6 +279,7 @@ export class NetClient {
       case S2C.WELCOME: {
         this.selfId = msg.selfId;
         this.worldSeed = msg.worldSeed; // semilla del mundo → altura del terreno (F4 S4.1)
+        setNetState({ worldSeed: msg.worldSeed }); // REACTIVA: agua/bosque/scatter re-hornean con la semilla real
         this.attempts = 0;
         this.pending.length = 0;
         this.ackSeq = 0;
@@ -275,7 +288,7 @@ export class NetClient {
         resetAux(); // limpia voz/burbujas de la sesión anterior
         for (const e of msg.entities) {
           if (e.id === msg.selfId)
-            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded };
+            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld };
           else
             this.remotes.set(e.id, {
               handle: e.handle,
@@ -295,7 +308,7 @@ export class NetClient {
         const now = performance.now();
         for (const e of msg.entities) {
           if (e.id === this.selfId) {
-            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded };
+            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld };
             continue;
           }
           let r = this.remotes.get(e.id);

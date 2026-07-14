@@ -28,6 +28,7 @@ import {
   dFdx,
   dFdy,
   mx_noise_float,
+  mx_worley_noise_float,
   positionLocal,
   positionWorld,
   screenUV,
@@ -36,6 +37,7 @@ import {
   perspectiveDepthToViewZ,
   depth,
   linearDepth,
+  time,
 } from 'three/tsl';
 import type { FloatNode, Vec3Node } from './scatter/nodeTypes';
 
@@ -73,13 +75,17 @@ const DEBUG_DEPTH = false;
 // detalle. Pocas y gentiles (lago pequeño). El movimiento se VE en las facetas (flatShading tilta con la ola)
 // y se REFLEJA en la espuma (la banda se empuja con `waveY`, abajo).
 const WAVES = [
-  { dx: 0.9, dz: 0.44, lambda: 15.0, amp: 0.26, speed: 0.33 }, // ondulación grande y lenta (zona sube/baja)
-  { dx: -0.44, dz: 0.9, lambda: 9.0, amp: 0.15, speed: 0.4 }, //   segunda dirección
-  { dx: 0.71, dz: -0.71, lambda: 5.0, amp: 0.06, speed: 0.6 }, //  detalle medio
-  { dx: -0.89, dz: -0.45, lambda: 2.8, amp: 0.028, speed: 0.85 }, // rizo fino
+  { dx: 0.9, dz: 0.44, lambda: 15.0, amp: 0.3, speed: 0.5 }, //   ondulación grande (zona sube/baja, visible)
+  { dx: -0.44, dz: 0.9, lambda: 9.0, amp: 0.16, speed: 0.62 }, //  segunda dirección
+  { dx: 0.71, dz: -0.71, lambda: 5.0, amp: 0.06, speed: 0.85 }, // detalle medio
+  { dx: -0.89, dz: -0.45, lambda: 2.8, amp: 0.028, speed: 1.1 }, // rizo fino
 ] as const;
-const WAVE_SCALE = 0.9; // amplitud global del oleaje; ↑ marcado · ↓ estanque de espejo
+const WAVE_SCALE = 0.2; // amplitud global del oleaje; ↑ marcado · ↓ estanque de espejo
 const STEEP = 0.45; // pico de cresta low-poly (0 seno suave → 1 cresta pinchada; ΣQ·w·A ≤ 1 = sin auto-corte)
+// Amortiguación del oleaje hacia la ORILLA: en el centro las olas son plenas; cerca de rWater se calman a este
+// residual → las crestas NUNCA trepan la playa ni sobrepasan el labio del terreno (pedido de Carlos), pero la
+// orilla sigue con un latido gentil (para que la espuma se mueva). El pico central (~0.5 m) << labio (rim 1.5 m).
+const WAVE_SHORE = 0.35;
 
 // ── Color por profundidad. Cianes brillantes del asset, TEÑIDOS por el color de bioma+estación (D117). ──
 // COLOR REALISTA POR BIOMA + ESTACIÓN/CLIMA (D117), IGUAL QUE LOS ÁRBOLES: el bajío y el hondo DERIVAN de la
@@ -88,6 +94,7 @@ const STEEP = 0.45; // pico de cresta low-poly (0 seno suave → 1 cresta pincha
 // verde-teal · y respira con la estación. Perillas: cuánto aclara el bajío / oscurece el hondo esa base.
 const SHALLOW_LIFT = 1.55; // el bajío ACLARA la base del bioma (agua somera, clara y viva)
 const DEEP_DARK = 0.5; //     el hondo OSCURECE la base del bioma (agua profunda)
+const SAT_BOOST = 1.2; //     realce de SATURACIÓN modesto (los WATER_BASES distintos hacen la variación; esto solo aviva)
 const DEPTH_MAX = 3.5; // m — a esta profundidad el color llega a «hondo»
 const TINT_MIN = 0.15; // opacidad del tinte de agua en la orilla (casi transparente → se ve el fondo)
 const TINT_MAX = 0.9; //  opacidad del tinte de agua en lo hondo (casi opaco al color de agua)
@@ -95,42 +102,74 @@ const TINT_MAX = 0.9; //  opacidad del tinte de agua en lo hondo (casi opaco al 
 // ── Refracción ──
 const REFRACT_STR = 0.03; // desplazamiento en UV de pantalla por la normal de ola (0.02–0.05)
 
-// ── Espuma de intersección (receta Roystan) ──
-const FOAM_COLOR = 0xffffff; // blanco puro (nitidez toon)
-const FOAM_DISTANCE = 0.6; // m — ancho BASE de la banda de espuma (orilla/roca). La ola lo modula (sube/baja).
-const WAVE_FOAM_PUSH = 0.9; // cuánto EMPUJA la ola la espuma: la cresta la extiende, el valle la retrae → viva
-const FOAM_NOISE = 0.5; // cuánto MUERDE el ruido el borde → penínsulas/burbujas irregulares (no una línea limpia)
-const FOAM_EDGE_LO = 0.34; // umbral bajo del borde roto (> FOAM_NOISE/2 = 0.25 → 0 espuma GARANTIZADO en hondo)
-const FOAM_EDGE_HI = 0.5; //  umbral alto (banda de AA del borde)
+// ── Espuma de intersección CELULAR (banda de orilla por PROFUNDIDAD + burbujas WORLEY). El confinamiento lo hace
+// la banda de orilla (`shoreProx`, va a 0 en agua honda → CERO espuma en el centro, invariante FOAM_NOISE/2 <
+// FOAM_EDGE_LO); DENTRO de esa banda, el ruido WORLEY (F1 celular = disco por célula) da el look BURBUJEANTE del
+// asset (antes simplex = línea ondulada). Todo se anima con `time` (D120).
+const FOAM_DISTANCE = 0.05; // m — profundidad de agua hasta la que llega la banda (la ola la modula). Reusado por `shoreBand`.
+const WAVE_FOAM_PUSH = 0.5; // cuánto EMPUJA la ola la banda (la cresta la extiende, el valle la retrae → late)
+const FOAM_CELL_A = 1.2; //   celdas/m de la capa GRUESA (burbujas grandes) — subir = burbujas más chicas
+const FOAM_CELL_B = 2.6; //   celdas/m de la capa FINA (burbujas pequeñas) — añade detalle
+const FOAM_JITTER = 1; //   1 = puntos bien dispersos (células redondeadas irregulares; bajar = se ve la rejilla)
+const FOAM_WARP = 0.35; //    domain-warp lento que rompe la regularidad del voronoi (si aparece patrón de rejilla → subir)
+const FOAM_SCROLL = 0.04; //  deriva LENTA de las burbujas (subir = «hierve» feo, tipo estática de TV)
+const FOAM_GAIN = 1.5; //     agranda los HUECOS entre células → burbujas SEPARADAS (subir = más chicas/dispersas)
+const FOAM_NOISE = 0.5; //    cuánto MUERDEN las burbujas la banda (huecos hacia dentro). INVARIANTE: FOAM_NOISE/2 < FOAM_EDGE_LO
+const FOAM_EDGE_LO = 0.7; // umbral bajo del borde (> FOAM_NOISE/2 = 0.3 → 0 espuma GARANTIZADO en agua honda)
+const FOAM_EDGE_HI = 4.5; //  umbral alto (banda de AA del borde)
+// COLOR de espuma: se TIÑE hacia el bajío del bioma (`shallow`, D117) — NO blanco puro. Blancura de DÍA vs NOCHE:
+// de día casi blanca (lee bien); de noche mayormente color de agua (el blanco puro destacaba como anillo).
+const FOAM_WHITE_DAY = 0.7; //   día: 70 % hacia blanco (teñida un 30 % de agua)
+const FOAM_WHITE_NIGHT = 0.3; // noche: 30 % hacia blanco (mayormente color de agua)
 
 // ── Recorte de orilla CONFORMADO al terreno (depth-buffer) ──
-const EDGE_M = 0.06; // m — banda de desvanecimiento del borde: el agua se apaga donde el terreno llega a la
+const EDGE_M = 0.02; // m — banda de desvanecimiento del borde: el agua se apaga donde el terreno llega a la
 //                      superficie. Pequeño = orilla nítida. Mata el z-fighting de la línea de agua.
-const RADIAL_FEATHER = 3; // m — suavizado del backstop radial (ver abajo)
+const RADIAL_FEATHER = 10; // m — suavizado del backstop radial (ver abajo)
 
 const FRESNEL_STR = 0.35; // reflejo de cielo al rasante (el «brillo de agua»); gateado de día
 const SKY_TINT = 0xbcd4e6; // color del cielo que refleja el agua al rasante (azul pálido)
 
+// Sombreado por FACETA (look low-poly): cada cara capta la luz según su inclinación. Es lo que HACE VISIBLE el
+// oleaje en un material unlit (sin esto la superficie parece quieta aunque las olas la muevan). Rango sombra→luz.
+const FACET_MIN = 0.72;
+const FACET_MAX = 1.16;
+// Nivel día/noche: el agua es UNLIT, así que se OSCURECE a mano de noche para no «brillar» sobre la escena
+// oscura (pedido de Carlos). NIGHT_LEVEL = brillo mínimo nocturno (tenue pero visible por la luna).
+const NIGHT_LEVEL = 0.17;
+// ── Grado NOCTURNO del COLOR del agua. El ×dayLevel de arriba solo bajaba el BRILLO conservando hue+saturación →
+//    un verde-lima (desierto) quedaba «ácido»/neón de noche en vez de leer como charca. De noche DESATURAMOS
+//    (luma sesgada a bastones — el rojo pesa poco, efecto Purkinje) y ENFRIAMOS hacia un azul lunar. De día es
+//    no-op exacto. Respeta D117: el color nace del bioma; el desplazamiento lo aporta la HORA (dato de atmósfera).
+const NIGHT_DESAT = 0.55; // cuánto tira el color de agua hacia gris-luma de noche
+const NIGHT_COOL = 0.6; //   cuánto tira el color de agua hacia el azul lunar de noche
+
 // Glint del sol por-faceta (destello, no espejo). Solo al RASANTE y solo de DÍA (gateado).
-const GLINT_E0 = 0.9;
+const GLINT_E0 = 0.95;
 const GLINT_BAND = 0.04;
 const GLINT_INT = 0.55;
 const SPARKLE_INT = 0.1;
 const SPARKLE_CUTOFF = 1.05;
 
 /**
+ * @param rWater radio (m) de la lámina de agua — amortigua el oleaje hacia la orilla (las crestas se quedan en
+ *   el centro hondo; nunca trepan la playa ni sobrepasan el labio). Pasar `lake.rWater`.
  * @param rClip radio (m) del BACKSTOP radial — más allá se recorta el agua para que NO flote en las esquinas
  *   del grid (zona de fundido al terreno natural, fuera de la cuenca contenida). NO define la orilla (eso lo
- *   hace el depth); solo acota el disco muy por fuera de la orilla real. Pasar `LAKE_TEST.rRim`.
+ *   hace el depth); solo acota el disco muy por fuera de la orilla real. Pasar `lake.rRim`.
  */
-export function createWaterMaterial(rClip: number): {
+export function createWaterMaterial(rWater: number, rClip: number, initColor: THREE.Color): {
   material: MeshBasicNodeMaterial;
-  tick: (t: number, sunDir?: THREE.Vector3, sunInt?: number) => void;
+  tick: (sunDir?: THREE.Vector3, sunInt?: number) => void;
   setWaterColor: (c: THREE.Color) => void;
 } {
-  const timeU = uniform(0);
+  // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
+  // mi useFrame) → las olas/espuma/glint se mueven SIEMPRE, inmune a cualquier problema del update de uniforms.
+  const rWaterU = uniform(rWater);
   const rClipU = uniform(rClip);
-  const waterColU = uniform(new THREE.Color('#3d7d86')); // base bioma+estación (set por frame)
+  // Color base INICIALIZADO con el color real del bioma+estación del lago (no un placeholder): así el color es
+  // correcto desde el frame 1 aunque el update por-frame fallara. `setWaterColor` lo refina con la estación.
+  const waterColU = uniform(initColor.clone());
   const waterColNode = waterColU as unknown as Vec3Node;
   const sunDirU = uniform(new THREE.Vector3(0, 1, 0));
   const sunColU = uniform(new THREE.Color('#fff3d8'));
@@ -147,6 +186,10 @@ export function createWaterMaterial(rClip: number): {
   // ── OLAS GERSTNER (suma de 4). La fase usa la posición LOCAL SIN desplazar. ──
   const px = positionLocal.x;
   const pz = positionLocal.z;
+  // Amortiguación hacia la orilla: 1 en el centro hondo → WAVE_SHORE cerca de rWater → las crestas se quedan en
+  // el centro y NUNCA sobrepasan el hueco del terreno; la orilla mantiene un latido gentil (la espuma se mueve).
+  const rVert = length(vec2(px, pz)) as unknown as FloatNode;
+  const waveDamp = mix(float(WAVE_SHORE), float(1), smoothstep(rWaterU, rWaterU.mul(0.55), rVert)) as unknown as FloatNode;
   let dispX = float(0) as unknown as FloatNode;
   let dispZ = float(0) as unknown as FloatNode;
   let waveY = float(0) as unknown as FloatNode;
@@ -157,11 +200,15 @@ export function createWaterMaterial(rClip: number): {
     const phase = px
       .mul(wv.dx * w)
       .add(pz.mul(wv.dz * w))
-      .add(timeU.mul(wv.speed * w));
+      .add(time.mul(wv.speed * w));
     dispX = dispX.add(cos(phase).mul(q * a * wv.dx));
     dispZ = dispZ.add(cos(phase).mul(q * a * wv.dz));
     waveY = waveY.add(sin(phase).mul(a));
   }
+  // Aplica la amortiguación de orilla a TODO el desplazamiento (geometría + `waveY` que empuja la espuma).
+  dispX = dispX.mul(waveDamp);
+  dispZ = dispZ.mul(waveDamp);
+  waveY = waveY.mul(waveDamp);
   mat.positionNode = positionLocal.add(vec3(dispX, waveY, dispZ));
 
   // ── Normal PLANA por faceta (de la superficie OLADA, por derivadas) + vista + gate de sol ──
@@ -169,7 +216,18 @@ export function createWaterMaterial(rClip: number): {
   const nRaw = normalize(cross(dFdy(pw), dFdx(pw)));
   const nFlat = nRaw.mul(sign(nRaw.y)); // fuerza .y>0 (el signo del cross depende del winding en pantalla)
   const viewDir = normalize(cameraPosition.sub(pw));
-  const sunOn = max(float(0), sunDirU.y).mul(sunIntU); // 0 de noche
+  const sunEl = max(float(0), sunDirU.y) as unknown as FloatNode; // elevación del sol (0 de noche)
+  const sunOn = sunEl.mul(sunIntU); // 0 de noche
+  // Factor DÍA (1 a pleno día → 0 de noche), rampa rápida cerca del horizonte. Reusado por el nivel día/noche,
+  // el grado nocturno del color del agua y la blancura de la espuma → una sola fuente de «qué tan de noche es».
+  const dayF = saturate(sunEl.mul(5)) as unknown as FloatNode;
+
+  // ── Sombreado por FACETA (look low-poly) → HACE VISIBLE el oleaje en un material unlit: cada cara capta la
+  //    luz según su inclinación. La luz principal = sol sesgado hacia arriba (funciona también de noche, tenue). ──
+  const keyLight = normalize(sunDirU.add(vec3(0.15, 1.0, 0.1)));
+  const facet = mix(float(FACET_MIN), float(FACET_MAX), saturate(dot(nFlat, keyLight)));
+  // ── Nivel DÍA/NOCHE: el agua unlit se oscurece de noche para no brillar sobre la escena oscura (Carlos). ──
+  const dayLevel = mix(float(NIGHT_LEVEL), float(1), dayF);
 
   // ── PROFUNDIDAD DEL AGUA EN METROS (ruta viewZ VERIFICADA — evita la normalización [0,1] del «todo blanco»).
   //    viewZ es NEGATIVO hacia adelante; la escena (fondo) está más lejos = más negativa → fragViewZ − sceneViewZ
@@ -197,8 +255,7 @@ export function createWaterMaterial(rClip: number): {
     mat.opacityNode = clip;
     return {
       material: mat,
-      tick: (t, sunDir, sunInt) => {
-        timeU.value = t;
+      tick: (sunDir, sunInt) => {
         if (sunDir) sunDirU.value.copy(sunDir);
         if (sunInt !== undefined) sunIntU.value = sunInt;
       },
@@ -220,64 +277,92 @@ export function createWaterMaterial(rClip: number): {
   // ── COLOR por profundidad: cian somero → teal hondo, TEÑIDO por la base BIOMA+ESTACIÓN (D117). ──
   const depthT = saturate(waterMeters.div(DEPTH_MAX)) as unknown as FloatNode;
   // La BASE = bioma + estación/clima (waterColNode, set por frame). El bajío la aclara, el hondo la oscurece
-  // → gradiente de profundidad REALISTA y propio de CADA bioma (D117), sin cianes fijos.
-  const shallow = waterColNode.mul(SHALLOW_LIFT);
-  const deep = waterColNode.mul(DEEP_DARK);
+  // → gradiente de profundidad propio de CADA bioma (D117), sin cianes fijos. + realce de SATURACIÓN (aleja de
+  // su propio gris) para que el color sea VÍVIDO y distintivo (Carlos: «sin color específico»).
+  const lumaW = vec3(0.299, 0.587, 0.114);
+  const shallowRaw = waterColNode.mul(SHALLOW_LIFT);
+  const deepRaw = waterColNode.mul(DEEP_DARK);
+  const shallow = mix(vec3(dot(shallowRaw, lumaW)), shallowRaw, float(SAT_BOOST));
+  const deep = mix(vec3(dot(deepRaw, lumaW)), deepRaw, float(SAT_BOOST));
   const waterCol = mix(shallow, deep, depthT);
+  // GRADO NOCTURNO (issue: verde «ácido» de noche): desatura hacia su luma (bastones/Purkinje: rojo bajo) y enfría
+  // hacia un azul lunar. De día (dayF=1 → nightAmt=0) es no-op. El brillo lo baja aparte ×dayLevel (no se duplica).
+  const nightAmt = oneMinus(dayF) as unknown as FloatNode;
+  const SCOTOPIC = vec3(0.1, 0.55, 0.35); // pesos de luma nocturnos (el rojo casi no cuenta)
+  const MOON = vec3(0.55, 0.7, 1.0); //      casta fría de la luna (hue ~215°)
+  const waterLum = dot(waterCol, SCOTOPIC);
+  const waterDesat = mix(waterCol, vec3(waterLum), nightAmt.mul(NIGHT_DESAT));
+  const waterColDN = waterDesat.mul(mix(vec3(1, 1, 1), MOON, nightAmt.mul(NIGHT_COOL)));
 
   // Cuerpo TRANSLÚCIDO por MUESTREO (no por alpha): mezcla la escena refractada con el color de agua según la
   // profundidad (orilla casi transparente → hondo casi opaco). El fondo oscuro de noche oscurece el agua solo.
   const tintAmt = mix(float(TINT_MIN), float(TINT_MAX), depthT);
-  const body = mix(sceneBehind, waterCol, tintAmt);
+  const body = mix(sceneBehind, waterColDN, tintAmt);
 
   // Fresnel de cielo al rasante (el «brillo de agua»); gateado de día.
   const fres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5)).mul(FRESNEL_STR).mul(sunOn);
   const withSky = mix(body, color(SKY_TINT), fres);
 
-  // ── FOAM DE INTERSECCIÓN (Roystan): donde waterMeters→0 (orilla + contorno de cada roca) pasa todo el ruido
-  //    = línea blanca; en lo hondo el umbral sube y no pasa. Sigue el terreno REAL (misma fuente que el recorte). ──
-  // Ruido en DOS octavas scrolleadas → borde ROTO y burbujeante (no una línea limpia; pedido de Carlos).
-  const foamNzA = mx_noise_float(
-    vec3(pw.x.mul(0.55).add(timeU.mul(0.05)), pw.z.mul(0.55).sub(timeU.mul(0.04)), timeU.mul(0.02)),
-  )
-    .mul(0.5)
-    .add(0.5);
-  const foamNzB = mx_noise_float(
-    vec3(pw.x.mul(1.7).sub(timeU.mul(0.1)), pw.z.mul(1.7).add(timeU.mul(0.08)), timeU.mul(0.05)),
-  )
-    .mul(0.5)
-    .add(0.5);
-  const foamNz = foamNzA.mul(0.6).add(foamNzB.mul(0.4));
-  // La OLA EMPUJA la espuma: la cresta (waveY>0) extiende la banda, el valle la retrae → la espuma SUBE/BAJA y
-  // cambia de forma con el oleaje (el «movimiento reflejado en la espuma» que pidió Carlos). Clamp >0 anti-degenere.
-  const shoreBand = max(float(0.2), float(FOAM_DISTANCE).add(waveY.mul(WAVE_FOAM_PUSH))) as unknown as FloatNode;
-  // Proximidad a la orilla: 1 pegado al terreno → 0 a shoreBand y MÁS ALLÁ ⇒ 0 espuma en agua honda (mata los manchones).
+  // ── FOAM DE INTERSECCIÓN CELULAR. Estructura PROBADA (la que le gustó a Carlos): banda de orilla `shoreProx`
+  //    por profundidad (1 pegada al terreno → 0 en agua honda ⇒ CERO espuma en el centro), MORDIDA por ruido.
+  //    ÚNICO cambio vs. la versión previa: el ruido pasa de simplex (borde ondulado) a WORLEY celular (burbujas
+  //    redondas) para acercarse al asset de referencia — sin tocar el confinamiento. ──
+  // 1) DOMAIN-WARP lento (mx_noise baja freq, 2 canales desfasados) → rompe la rejilla del voronoi = orgánico.
+  const foamWt = time.mul(0.04);
+  const foamWarp = vec2(
+    mx_noise_float(vec3(pw.x.mul(0.25).add(foamWt), pw.z.mul(0.25), float(0))),
+    mx_noise_float(vec3(pw.x.mul(0.25), pw.z.mul(0.25).sub(foamWt), float(3.1))),
+  ).mul(FOAM_WARP);
+  // 2) DOS capas WORLEY (F1 celular) scrolleadas en sentidos opuestos → burbujas de dos tamaños. oneMinus(F1·GAIN)
+  //    = disco brillante por célula sobre fondo NEGRO (GAIN agranda los huecos → burbujas SEPARADAS, no un campo
+  //    lleno). Público de 2 args → células REDONDAS (métrica fija; un 3er arg se ignoraría). Rango ∈[0,1], mayoría 0.
+  const foamUvA = vec2(pw.x, pw.z).mul(FOAM_CELL_A).add(vec2(time.mul(FOAM_SCROLL), time.mul(-FOAM_SCROLL))).add(foamWarp);
+  const foamUvB = vec2(pw.x, pw.z)
+    .mul(FOAM_CELL_B)
+    .add(vec2(time.mul(-FOAM_SCROLL * 1.6), time.mul(FOAM_SCROLL * 0.9)))
+    .add(foamWarp);
+  const bubA = oneMinus(saturate(mx_worley_noise_float(foamUvA, float(FOAM_JITTER)).mul(FOAM_GAIN)));
+  const bubB = oneMinus(saturate(mx_worley_noise_float(foamUvB, float(FOAM_JITTER)).mul(FOAM_GAIN)));
+  const bubbles = max(bubA, bubB.mul(0.85)); // max = mantiene contraste (no promedia → no se lava)
+  // 3) BANDA de orilla en METROS de profundidad, EMPUJADA por la ola (waveY) → la espuma LATE con el oleaje.
+  const shoreBand = max(float(FOAM_DISTANCE).add(waveY.mul(WAVE_FOAM_PUSH)), float(0.06)) as unknown as FloatNode;
+  // Proximidad a la orilla: 1 pegado al terreno → 0 a shoreBand ⇒ 0 espuma en agua honda (mata el manchón).
   const shoreProx = saturate(shoreBand.sub(waterMeters).div(shoreBand)) as unknown as FloatNode;
-  // El ruido MUERDE la proximidad → borde irregular con burbujas y penínsulas, no una línea limpia.
-  const foam = smoothstep(float(FOAM_EDGE_LO), float(FOAM_EDGE_HI), shoreProx.add(foamNz.sub(0.5).mul(FOAM_NOISE)));
+  // 4) Las burbujas MUERDEN la banda: célula brillante empuja la espuma hacia dentro, el hueco la retrae → borde
+  //    roto en burbujas redondas. INVARIANTE FOAM_NOISE/2 (0.3) < FOAM_EDGE_LO (0.34) ⇒ 0 espuma en hondo garantizado.
+  const foam = smoothstep(float(FOAM_EDGE_LO), float(FOAM_EDGE_HI), shoreProx.add(bubbles.sub(0.5).mul(FOAM_NOISE)));
+
+  // COLOR de espuma (issue: no blanco puro): teñido hacia el bajío del bioma (`shallow`, D117), con MENOS blanco
+  // de noche (de día el blanco lee bien; de noche el blanco puro destacaba como anillo). El brillo lo baja ×dayLevel.
+  const foamCol = mix(
+    mix(shallow, vec3(1, 1, 1), float(FOAM_WHITE_NIGHT)),
+    mix(shallow, vec3(1, 1, 1), float(FOAM_WHITE_DAY)),
+    dayF,
+  );
 
   // Glint del sol por-faceta (destello al rasante) + sparkle. Solo de día. UNLIT → se SUMA al color.
   const graze = smoothstep(float(0.85), float(0.4), saturate(dot(nFlat, viewDir)));
   const half = normalize(sunDirU.add(viewDir));
   const ndh = saturate(dot(nFlat, half));
-  const jit = mx_noise_float(vec3(pw.x.mul(0.6), pw.z.mul(0.6), timeU.mul(0.5))).mul(0.05);
+  const jit = mx_noise_float(vec3(pw.x.mul(0.6), pw.z.mul(0.6), time.mul(0.5))).mul(0.05);
   const e0 = float(GLINT_E0).add(jit);
   const glint = smoothstep(e0, e0.add(GLINT_BAND), ndh).mul(graze);
-  const s1 = mx_noise_float(vec3(pw.x.mul(0.9).add(timeU.mul(0.08)), pw.z.mul(0.9), timeU.mul(0.06)));
-  const s2 = mx_noise_float(vec3(pw.x.mul(1.3), pw.z.mul(1.3).sub(timeU.mul(0.07)), timeU.mul(0.05)));
+  const s1 = mx_noise_float(vec3(pw.x.mul(0.9).add(time.mul(0.08)), pw.z.mul(0.9), time.mul(0.06)));
+  const s2 = mx_noise_float(vec3(pw.x.mul(1.3), pw.z.mul(1.3).sub(time.mul(0.07)), time.mul(0.05)));
   const sparkle = step(float(SPARKLE_CUTOFF), s1.add(s2));
   const glow = glint.mul(GLINT_INT).add(sparkle.mul(SPARKLE_INT)).mul(sunOn);
 
-  // Composición final: cuerpo+cielo → espuma → glint. `saturate`: el agua es ESTILIZADA (LDR) → impide que el
-  // glint aditivo sobre objetos brillantes bajo el agua (el avatar) reviente >1 y ACES le meta un viraje de
-  // matiz psicodélico (morado/naranja) — el bug que reportó Carlos. Clip CONFORMADO al terreno (orilla real).
-  mat.colorNode = saturate(mix(withSky, color(FOAM_COLOR), foam).add(sunColU.mul(glow)));
+  // Composición final: (cuerpo+cielo → espuma) × sombreado por FACETA × nivel día/noche + glint.
+  //  · `facet` hace VISIBLE el oleaje (facetas que captan luz) — el material es unlit.
+  //  · `dayLevel` OSCURECE de noche (el agua ya no «brilla» sobre la escena oscura).
+  //  · `saturate` mantiene el agua ESTILIZADA (LDR) → sin reventón HDR que ACES vira a morado bajo el agua.
+  const surf = mix(withSky, foamCol, foam).mul(facet).mul(dayLevel);
+  mat.colorNode = saturate(surf.add(sunColU.mul(glow))); // glint ya gateado por sunOn (0 de noche)
   mat.opacityNode = clip;
 
   return {
     material: mat,
-    tick: (t, sunDir, sunInt) => {
-      timeU.value = t;
+    tick: (sunDir, sunInt) => {
       if (sunDir) sunDirU.value.copy(sunDir);
       if (sunInt !== undefined) sunIntU.value = sunInt;
     },

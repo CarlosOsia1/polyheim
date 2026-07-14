@@ -5,7 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { hexToRGB, SEASON_STRENGTH } from '@polyheim/atmosphere';
 import { grassInstances, rockInstances, type ScatterInstance } from './originScatter';
-import { getNetClient } from '../net/useNet';
+import { useWorldSeed } from '../net/useNet';
 import { currentSeasonTints } from './seasonScene';
 import { bakeRockTint, createGrassMaterial, createRockMaterial } from './scatter/scatterMaterial';
 import { SPECIES } from './chunks/scatterSpecies';
@@ -64,7 +64,7 @@ function buildInstanced(
 
 export default function Scatter() {
   // Semilla del mundo (F4 S4.1): posa el scatter sobre el MISMO campo de altura que el suelo y el avatar.
-  const worldSeed = useRef(getNetClient()).current.worldSeed;
+  const worldSeed = useWorldSeed(); // REACTIVO: re-hornea al llegar el WELCOME con la semilla real (D-worldSeed)
   const { grass, rocks, grassTint, rockTintTex, rockTintData, rockBaseRGB } = useMemo(() => {
     // Pasto: la brizna del claro + la fábrica de césped (color de estación + viento + fade).
     const grassGeo = new THREE.ConeGeometry(GRASS_GEO.radius, GRASS_GEO.height, GRASS_GEO.sides, 1, true).translate(

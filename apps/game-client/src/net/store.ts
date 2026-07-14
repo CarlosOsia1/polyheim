@@ -4,6 +4,8 @@
  * lee por refs en useFrame, sin re-render). Consumido vía useSyncExternalStore.
  */
 
+import { DEFAULT_WORLD_SEED } from '@polyheim/shared';
+
 export type NetStatus =
   | 'idle'
   | 'connecting'
@@ -22,6 +24,11 @@ export type NetState = {
   chatLog: ChatLine[]; // historial reciente del chat in-world
   chatNotice: string | null; // aviso transitorio (p.ej. rate-limit)
   voice: Record<number, number>; // flags de voz por id remoto (mic/hablando/sordo)
+  // Semilla del mundo. REACTIVA a propósito (llega en WELCOME, async): los componentes que HORNEAN geometría
+  // por semilla (agua, bosque, scatter del claro) la consumen vía `useWorldSeed()` y re-hornean al llegar el
+  // WELCOME. Antes se capturaba al montar → quedaba pegada al DEFAULT y renderizaba el mundo equivocado si el
+  // server usaba otra semilla (invisible en dev/CI porque el server sin env también usa el DEFAULT).
+  worldSeed: number;
 };
 
 let state: NetState = {
@@ -32,6 +39,7 @@ let state: NetState = {
   chatLog: [],
   chatNotice: null,
   voice: {},
+  worldSeed: DEFAULT_WORLD_SEED,
 };
 const listeners = new Set<() => void>();
 

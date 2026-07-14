@@ -3,7 +3,7 @@
  * Cliente y servidor DEBEN usar estas mismas para que la simulación coincida.
  */
 
-export const PROTOCOL_VERSION = 10; // +10: salto/gravedad (D115) — INPUT lleva bit de salto; EntityState/DeltaEntity llevan y/vy/grounded. +9: sprint (Ctrl, F4).
+export const PROTOCOL_VERSION = 11; // +11: la GRACIA del salto (airTime coyote + jumpBuffer + jumpHeld) viaja en EntityState/DeltaEntity → la reconciliación la siembra del ancla (sin pop, D115 P4). +10: salto/gravedad — INPUT lleva bit de salto; y/vy/grounded. +9: sprint (Ctrl, F4).
 
 /**
  * Versión del CONTRATO de atmósfera (clima/bioma difundido por el server), INDEPENDIENTE de

@@ -35,9 +35,9 @@ export const SOIL_BASES: Record<SoilBaseId, string> = {
  * (superficie 'agua' en @polyheim/atmosphere). Afinable como dato (sin tocar lógica).
  */
 export const WATER_BASES: Record<SoilBaseId, string> = {
-  templado: '#3d7d86', // teal clara (lagos templados)
-  tundra: '#6f92a6', //   fría pálida azul-gris (deshielo/glacial)
-  desierto: '#4a7d70', // turbia verde-teal (oasis)
+  templado: '#2f8fb0', // AZUL-teal claro y vivo (lagos templados de bosque)
+  tundra: '#8fb2cf', //   AZUL-GRIS pálido glacial (deshielo/hielo)
+  desierto: '#5f8a4e', // VERDE turbio de charca/oasis (mineral/algas) — claramente distinto del teal
 };
 
 // Relieve por bioma (S4.2-H2): amplitud/cordillera en metros; mountain 0..1; gain rugosidad; baseBias

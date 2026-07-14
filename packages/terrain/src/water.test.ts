@@ -6,8 +6,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { waterLevelAt, shoreWarp, LAKE_TEST, WATER_KIND } from './water';
+import { waterLevelAt, shoreWarp, LAKE_TEST, LAKE_TEST_2, WATER_KIND } from './water';
 import { heightAt, surfaceHeightAt } from './height';
+import { waterBaseAt } from './biome/cells';
 
 const SEED = 1337;
 
@@ -26,6 +27,16 @@ test('lago-test: nadable (≥3 m) en el centro, tipo lago, superficie sobre el f
     surfaceHeightAt(SEED, LAKE_TEST.cx, LAKE_TEST.cz) < c.level,
     'el fondo tallado queda por debajo de la superficie del agua',
   );
+});
+
+test('lago 2 (S5): nadable y en BIOMA DISTINTO → color de agua DISTINTO (D117 se ve de verdad)', () => {
+  const c = waterLevelAt(SEED, LAKE_TEST_2.cx, LAKE_TEST_2.cz);
+  assert.ok(c, 'hay agua en el centro del lago 2');
+  assert.ok(c!.depth >= 3, `lago 2 nadable (${c!.depth.toFixed(2)} m ≥ 3)`);
+  // El punto de tener 2 lagos: que el color base del agua CAMBIE con el bioma (regla D117).
+  const col1 = waterBaseAt(SEED, LAKE_TEST.cx, LAKE_TEST.cz);
+  const col2 = waterBaseAt(SEED, LAKE_TEST_2.cx, LAKE_TEST_2.cz);
+  assert.notEqual(col1, col2, `los 2 lagos deben tener color de agua DISTINTO (bioma distinto): ${col1} == ${col2}`);
 });
 
 test('surfaceHeightAt: tallado SOLO dentro del lago; == heightAt fuera (golden de relieve intacto)', () => {

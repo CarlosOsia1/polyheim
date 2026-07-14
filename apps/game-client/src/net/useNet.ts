@@ -24,3 +24,13 @@ export function getNetClient(): NetClient {
 export function useNetState(): NetState {
   return useSyncExternalStore(subscribeNet, getNetState, getNetState);
 }
+
+/**
+ * Semilla del mundo REACTIVA (número primitivo → snapshot estable). La consumen los componentes que HORNEAN
+ * geometría por semilla (agua/bosque/scatter): al llegar el WELCOME re-renderizan UNA vez y re-hornean con la
+ * semilla real. NO usar `getNetClient().worldSeed` capturado al montar (queda pegado al DEFAULT → mundo equivocado).
+ */
+const selectWorldSeed = (): number => getNetState().worldSeed;
+export function useWorldSeed(): number {
+  return useSyncExternalStore(subscribeNet, selectWorldSeed, selectWorldSeed);
+}

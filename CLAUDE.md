@@ -71,6 +71,19 @@ ceniza… todo lo del mundo salvo UI/marca A12 y VFX de combate D101), es VINCUL
    estación por el helper? ¿sin hex hardcodeado? El guardrail `cells.test.ts` («D117: TODA familia de
    bioma tiene color…») rompe CI si una familia queda sin color; verificar contra él.
 
+## ⚙️ Gotchas técnicos del cliente (aprendidos a golpes — respetarlos SIEMPRE)
+
+1. **ANIMAR con el `delta` de `useFrame`, JAMÁS con `state.clock.elapsedTime`.** En este cliente
+   `AtmosphereFX` toma el control del render con un `useFrame` de **priority** → `state.clock.elapsedTime`
+   queda **CONGELADO**. El agua no se movía por ESTO (S5): olas y espuma quietas, aunque pasaba
+   typecheck + tests + build **todo en verde**. El patrón correcto (el que usa TODO el proyecto:
+   scatter/viento, lluvia, jugador) es **acumular `delta`** en un ref: `tRef.current += delta`. Al
+   animar cualquier cosa nueva, usar `delta`, nunca `elapsedTime`.
+2. **Corolario (refuerza D114): el verde de typecheck/tests/build NO garantiza el runtime.** La clase de
+   bug más peligrosa pasa todas las verificaciones y falla solo con los OJOS (animación congelada,
+   uniform que no sincroniza, color que no llega). Verificar SIEMPRE con los ojos de Carlos antes de
+   declarar «hecho»; y ante «lo hice y sigue mal», sospechar de un bug de runtime, no seguir puliendo.
+
 ## Rol de Claude (pedido explícito de Carlos — no negociable)
 
 **Lead Game Designer + editor de la Biblia del Juego.** NO un tomador de dictado. En cada

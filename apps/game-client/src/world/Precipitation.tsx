@@ -61,6 +61,10 @@ export default function Precipitation() {
     mat.positionNode = positionLocal.mul(sz).add(vec3(x, y, z));
 
     const m = new THREE.InstancedMesh(geo, mat, SNOW.count);
+    // Transparente por DELANTE del agua: el agua es transparente con renderOrder 1 y no escribe depth, así que la
+    // cola de transparentes decide por renderOrder → 2 > 1 → la nieve se pinta después (encima). Sigue ocluyéndose
+    // por el terreno OPACO (conserva depthTest). Antes (renderOrder 0) el agua tapaba la nieve. (issue lluvia/agua)
+    m.renderOrder = 2;
     m.frustumCulled = false;
     m.visible = false;
     // matrices identidad: el positionNode hace TODO el movimiento/escala.

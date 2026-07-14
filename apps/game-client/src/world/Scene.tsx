@@ -10,7 +10,7 @@ import { currentSeasonTints } from './seasonScene';
 import { cameraRayHitsCylinder } from './cameraRay';
 import { bakeFoliageTint, createFoliageMaterial } from './scatter/scatterMaterial';
 import { SPECIES } from './chunks/scatterSpecies';
-import { getNetClient } from '../net/useNet';
+import { useWorldSeed } from '../net/useNet';
 import Scatter from './Scatter';
 import Water from './Water';
 
@@ -166,7 +166,7 @@ function Monolith() {
 export function Scene() {
   // Semilla del mundo (F4 S4.1): el bosque vive dentro del claro-origen (r ≤ ~11 m < rInner) → posa a
   // y≈0 sea cual sea la semilla; se lee al montar (lista estática, misma fuente que el server).
-  const worldSeed = useRef(getNetClient()).current.worldSeed;
+  const worldSeed = useWorldSeed(); // REACTIVO: re-hornea el bosque al llegar el WELCOME (D-worldSeed)
   // El claro vive en coord de mundo ABSOLUTA (~origen del piso); D112 — sin floating-origin, el grupo NO se
   // desplaza. Three lo dibuja camera-relative por su modelView fp64.
   // Bosquecillo determinista (sin Math.random): anillo de pinos alrededor del claro.

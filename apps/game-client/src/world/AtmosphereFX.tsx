@@ -11,6 +11,10 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
  * Carlos): solo una viñeta sutil para enfocar la mirada. El "brillo" del sol lo
  * da su halo propio (SunMoon), no un bloom de pantalla. Toma el control del render
  * (useFrame priority 1), por eso debe ser el único que pinta el frame.
+ *
+ * ⚠️ GOTCHA (D120): al tomar el render con un useFrame de priority, `state.clock.elapsedTime` queda
+ * CONGELADO en este cliente. Para animar algo, acumular el `delta` de useFrame (`tRef.current += delta`),
+ * NUNCA `state.clock.elapsedTime` (el agua no se movía por esto y pasaba todos los checks en verde).
  */
 
 export default function AtmosphereFX() {

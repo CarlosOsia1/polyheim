@@ -36,12 +36,9 @@ export type EntityRuntime = {
   token: string; // resume token: re-adoptar la entidad en una reconexión (grace window)
   disconnected: boolean; // true mientras espera reconexión (no la borramos de inmediato)
   voiceFlags: number; // último estado de voz (mic/hablando/sordo) → sync al que entra
-  // Estado de coyote/buffer del salto (v10, D115): server-side, NO viaja por red (se re-deriva del replay
-  // en el cliente). Persiste entre ticks para las ventanas de gracia; el resto del estado vertical
-  // (y/vy/grounded) sí viaja y vive en `state`.
-  airTime: number;
-  jumpBuffer: number;
-  jumpHeld: boolean;
+  // La gracia de coyote/buffer del salto (airTime/jumpBuffer/jumpHeld) vive en `state` (EntityState) y VIAJA
+  // por red desde v11 (D115 P4): la reconciliación del cliente la siembra del ANCLA en vez de reconstruir
+  // Infinity → sin pop cuando el ancla está en el aire. `grounded` se sigue derivando cada tick; y/vy también viajan.
 };
 
 const AOI_ENTER_SQ = AOI_ENTER_M * AOI_ENTER_M;
@@ -101,16 +98,13 @@ export class Instance {
     // v10: nace PEGADO al terreno (y = altura del suelo si hay sampler; 0 en tests 2D), grounded.
     const y = this.sampler ? this.sampler(spawn.x, spawn.z) : 0;
     const rt: EntityRuntime = {
-      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true },
+      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false },
       inputs: [],
       lastSeq: 0,
       simBank: SIM_BANK_CAP_S, // arranca lleno: los primeros inputs entran sin espera
       token,
       disconnected: false,
       voiceFlags: 0,
-      airTime: 0,
-      jumpBuffer: Infinity,
-      jumpHeld: false,
     };
     this.entities.set(id, rt);
     return rt;
@@ -149,9 +143,9 @@ export class Instance {
       this.scratch.y = rt.state.y;
       this.scratch.vy = rt.state.vy;
       this.scratch.grounded = rt.state.grounded;
-      this.scratch.airTime = rt.airTime;
-      this.scratch.jumpBuffer = rt.jumpBuffer;
-      this.scratch.jumpHeld = rt.jumpHeld;
+      this.scratch.airTime = rt.state.airTime;
+      this.scratch.jumpBuffer = rt.state.jumpBuffer;
+      this.scratch.jumpHeld = rt.state.jumpHeld;
       // Procesa inputs EN ORDEN con su propio dt (igual que el replay del cliente) MIENTRAS alcance
       // el crédito; lo que no alcanza QUEDA en cola para el próximo tick y NO se ackea (QA M5).
       // Honesto con hitch/ráfaga TCP: nada se descarta (se difiere 1-2 ticks, sin snap). Tramposo
@@ -178,9 +172,9 @@ export class Instance {
         rt.state.y = this.scratch.y ?? rt.state.y;
         rt.state.vy = this.scratch.vy ?? 0;
         rt.state.grounded = this.scratch.grounded ?? true;
-        rt.airTime = this.scratch.airTime ?? 0;
-        rt.jumpBuffer = this.scratch.jumpBuffer ?? Infinity;
-        rt.jumpHeld = this.scratch.jumpHeld ?? false;
+        rt.state.airTime = this.scratch.airTime ?? 0;
+        rt.state.jumpBuffer = this.scratch.jumpBuffer ?? Infinity;
+        rt.state.jumpHeld = this.scratch.jumpHeld ?? false;
       }
     }
   }
@@ -232,6 +226,9 @@ export class Instance {
             y: e.state.y,
             vy: e.state.vy,
             grounded: e.state.grounded,
+            airTime: e.state.airTime, // gracia del salto (v11): viaja para reconciliar sin pop
+            jumpBuffer: e.state.jumpBuffer,
+            jumpHeld: e.state.jumpHeld,
           };
         } else {
           slot.id = e.state.id;
@@ -243,6 +240,9 @@ export class Instance {
           slot.y = e.state.y;
           slot.vy = e.state.vy;
           slot.grounded = e.state.grounded;
+          slot.airTime = e.state.airTime; // gracia del salto (v11)
+          slot.jumpBuffer = e.state.jumpBuffer;
+          slot.jumpHeld = e.state.jumpHeld;
         }
         n++;
       }

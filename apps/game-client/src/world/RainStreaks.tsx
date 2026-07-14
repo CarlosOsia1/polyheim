@@ -90,6 +90,10 @@ export default function RainStreaks() {
     mat.positionNode = base.add(wob).add(segU.mul(side));
 
     const seg = new THREE.LineSegments(geo, mat);
+    // Transparente por DELANTE del agua: el agua es transparente con renderOrder 1 y no escribe depth, así que la
+    // cola de transparentes decide por renderOrder → 2 > 1 → la lluvia/arena se pinta después (encima). Sigue
+    // ocluyéndose por el terreno OPACO (conserva depthTest). Antes (renderOrder 0) el agua tapaba la lluvia.
+    seg.renderOrder = 2;
     seg.frustumCulled = false;
     seg.visible = false;
     return seg;
