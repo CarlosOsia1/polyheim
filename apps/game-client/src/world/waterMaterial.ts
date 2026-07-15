@@ -144,6 +144,13 @@ const NIGHT_SHEEN = 0.7; //        fuerza del reflejo nocturno relativa al diurn
 // oleaje en un material unlit (sin esto la superficie parece quieta aunque las olas la muevan). Rango sombra→luz.
 const FACET_MIN = 0.72;
 const FACET_MAX = 1.16;
+// ⚠️ REGRESIÓN ARREGLADA: el término `facet` se añadió en «water v2» y en el MISMO commit se bajó WAVE_SCALE de
+// 0.9 → 0.2 (estanque calmo). Con olas tan planas las facetas se inclinan ~2° → `dot(nFlat, keyLight)` casi no
+// varía → el sombreado por faceta quedaba INVISIBLE: todos los triángulos del mismo tono, agua «lisa», sin la
+// variación de color de los triángulos del look low-poly. FIX: para el SOMBREADO exageramos la inclinación de la
+// normal (la GEOMETRÍA sigue calma → el oleaje no se toca). Solo afecta `facet`; refracción/fresnel/glint siguen
+// usando la normal REAL. FACET_TILT es LA perilla de «cuánta variación de triángulos» (↑ = más marcada).
+const FACET_TILT = 6;
 // Nivel día/noche: el agua es UNLIT, así que se OSCURECE a mano de noche para no «brillar» sobre la escena
 // oscura (pedido de Carlos). NIGHT_LEVEL = brillo mínimo nocturno (tenue pero visible por la luna).
 const NIGHT_LEVEL = 0.22;
@@ -247,6 +254,14 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const pw = positionWorld;
   const nRaw = normalize(cross(dFdy(pw), dFdx(pw)));
   const nFlat = nRaw.mul(sign(nRaw.y)); // fuerza .y>0 (el signo del cross depende del winding en pantalla)
+  // Normal de SOMBREADO exagerada (ver FACET_TILT): con el estanque calmo (WAVE_SCALE 0.2) la normal REAL es casi
+  // vertical en TODAS las caras → fresnel y sombreado uniformes = agua «lisa», sin variación entre triángulos (lo
+  // que el agua original SÍ tenía con WAVE_SCALE 0.9). Exagerar la inclinación SOLO para el shading devuelve esa
+  // variación SIN tocar la geometría (el oleaje sigue calmo). `nFlat` sale de derivadas → es CONSTANTE dentro de
+  // cada triángulo, así que el resultado es PLANO por cara = facetas low-poly nítidas, no un degradado suave.
+  // La usan `facet` y el FRESNEL (la variación de color fuerte). La REFRACCIÓN se queda con la normal REAL: ×8
+  // sacaría el desplazamiento del rango seguro (0.02–0.05) y devolvería el «psicodélico bajo el agua» de S5.
+  const nShade = normalize(vec3(nFlat.x.mul(FACET_TILT), nFlat.y, nFlat.z.mul(FACET_TILT)));
   const viewDir = normalize(cameraPosition.sub(pw));
   const sunEl = max(float(0), sunDirU.y) as unknown as FloatNode; // elevación del sol (0 de noche)
   const sunOn = sunEl.mul(sunIntU); // 0 de noche
@@ -258,7 +273,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   // ── Sombreado por FACETA (look low-poly) → HACE VISIBLE el oleaje en un material unlit: cada cara capta la
   //    luz según su inclinación. La luz principal = sol sesgado hacia arriba (funciona también de noche, tenue). ──
   const keyLight = normalize(sunDirU.add(vec3(0.15, 1.0, 0.1)));
-  const facet = mix(float(FACET_MIN), float(FACET_MAX), saturate(dot(nFlat, keyLight)));
+  const facet = mix(float(FACET_MIN), float(FACET_MAX), saturate(dot(nShade, keyLight)));
   // ── Nivel DÍA/NOCHE CONTINUO (respira la hora): de día full → de noche un piso que VARÍA con la luna (cenit
   //    brillante → horizonte tenue). Antes era binario (saltaba a full-brillo y no cambiaba en todo el día). ──
   const nightFloor = float(NIGHT_LEVEL).mul(mix(float(NIGHT_MOON_MIN), float(1), saturate(moonEl)));
@@ -342,8 +357,11 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   // Fresnel de cielo al rasante (el «brillo de agua» = superficie REFLECTANTE). Antes iba 100 % gateado de día
   // (×sunOn) → de noche el agua quedaba MATE y muerta (Carlos: «se ve horrible»). Ahora refleja un cielo DÍA/NOCHE:
   // de día el azul pálido; de noche un azul LUNAR más tenue (NIGHT_SHEEN) → la superficie capta el cielo y respira.
+  // Usa la normal de SOMBREADO (nShade, exagerada): así CADA triángulo refleja distinta cantidad de cielo → unos
+  // salen más claros y otros más teal = LA variación de color de los triángulos del look low-poly (con la normal
+  // real y el estanque calmo, el fresnel era uniforme y el agua se veía lisa).
   const skyTintDN = mix(color(NIGHT_SKY_TINT), color(SKY_TINT), dayF);
-  const fres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5))
+  const fres = pow(oneMinus(saturate(dot(nShade, viewDir))), float(5))
     .mul(FRESNEL_STR)
     .mul(mix(float(NIGHT_SHEEN), float(1), dayF));
   const withSky = mix(body, skyTintDN, fres);
