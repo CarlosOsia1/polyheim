@@ -159,16 +159,16 @@ const DAY_RAMP = 2.5; //      qué tan gradual es amanecer/atardecer (bajo = má
 const SUN_TINT_STR = 0.35; // cuánto tiñe el COLOR del sol al agua (cálido al atardecer, neutro al mediodía)
 const NIGHT_MOON_MIN = 0.55; // brillo nocturno con la luna en el horizonte, relativo a la luna en cenit → la noche VARÍA con la hora
 
-// Glint del sol por-faceta (destello, no espejo). Solo al RASANTE y solo de DÍA (gateado).
-const GLINT_E0 = 0.95;
-const GLINT_BAND = 0.04;
-// Carlos marcó unos «parches blancos planos» sobre el agua abierta y pidió quitarlos. Por eliminación (la espuma
-// es 0 en agua honda; refracción/fresnel son gradientes suaves), lo ÚNICO que suma blanco en parches ahí es este
-// GLOW especular — el `sparkle` es un step() de ruido que renderiza como manchas PLANAS que derivan lento (por eso
-// no parecía «brillo del sol»). Apagado (0/0). Para recuperar un destello SUTIL de facetas, subir GLINT_INT a ~0.12
-// (glint por faceta, no el sparkle). El sparkle es el que daba los parches → dejarlo en 0.
-const GLINT_INT = 0;
-const SPARKLE_INT = 0;
+// ── Destello por FACETA del SOL y de la LUNA (el «brillo natural» del lago: unas caras captan la luz y otras no,
+//    look low-poly). Es un DESTELLO, no un espejo: solo al RASANTE (`graze`) y solo donde la faceta apunta al
+//    half-vector. El SOL manda de día; la LUNA de noche (antes el glint iba gateado por `sunOn` → la luna NUNCA se
+//    reflejaba; ahora tiene su propio término). ⚠️ El glow se SUMA DESPUÉS de ×dayLevel, así que NO se atenúa de
+//    noche: por eso la luna lleva una intensidad propia MÁS BAJA (si no, destellaría más que de día).
+const GLINT_E0 = 0.95; //      umbral del destello (alto = destellos más escasos y puntuales)
+const GLINT_BAND = 0.04; //    ancho del borde del destello
+const GLINT_INT = 0.55; //     intensidad del destello del SOL (día)
+const GLINT_MOON_INT = 0.22; // intensidad del destello de la LUNA (noche): sutil, el agua nocturna es oscura
+const SPARKLE_INT = 0.1; //    motas de brillo extra (solo de día, con el sol)
 const SPARKLE_CUTOFF = 1.05;
 
 /**
@@ -180,7 +180,14 @@ const SPARKLE_CUTOFF = 1.05;
  */
 export function createWaterMaterial(rWater: number, rClip: number, initColor: THREE.Color): {
   material: MeshBasicNodeMaterial;
-  tick: (sunDir?: THREE.Vector3, sunInt?: number, sunCol?: THREE.Color, moonUp?: number) => void;
+  tick: (
+    sunDir?: THREE.Vector3,
+    sunInt?: number,
+    sunCol?: THREE.Color,
+    moonDir?: THREE.Vector3,
+    moonCol?: THREE.Color,
+    moonInt?: number,
+  ) => void;
   setWaterColor: (c: THREE.Color) => void;
 } {
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
@@ -194,7 +201,11 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const sunDirU = uniform(new THREE.Vector3(0, 1, 0));
   const sunColU = uniform(new THREE.Color('#fff3d8')); // COLOR REAL del sol (set por frame desde `atmo`) → tinte de hora
   const sunIntU = uniform(1);
-  const moonUpU = uniform(0); // elevación de la luna (0..1): el brillo nocturno del agua VARÍA con la hora de la noche
+  // LUNA real de la atmósfera (set por frame): su ELEVACIÓN varía el brillo nocturno con la hora, y su dirección +
+  // color dan el REFLEJO de la luna en el lago (el mismo destello por faceta que el sol, pero de noche).
+  const moonDirU = uniform(new THREE.Vector3(0, 1, 0));
+  const moonColU = uniform(new THREE.Color('#cfd8ff'));
+  const moonIntU = uniform(0);
 
   // UNLIT: el color final ES el colorNode. transparent → cae en el pase tras los opacos, así
   // `viewportSharedTexture`/`viewportDepthTexture` ya tienen el terreno+rocas pintados. depthWrite=false: el
@@ -242,6 +253,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   // Factor DÍA (1 a pleno día → 0 de noche), rampa rápida cerca del horizonte. Reusado por el nivel día/noche,
   // el grado nocturno del color del agua y la blancura de la espuma → una sola fuente de «qué tan de noche es».
   const dayF = saturate(sunEl.mul(DAY_RAMP)) as unknown as FloatNode;
+  const moonEl = max(float(0), moonDirU.y) as unknown as FloatNode; // elevación de la luna (0 bajo el horizonte)
 
   // ── Sombreado por FACETA (look low-poly) → HACE VISIBLE el oleaje en un material unlit: cada cara capta la
   //    luz según su inclinación. La luz principal = sol sesgado hacia arriba (funciona también de noche, tenue). ──
@@ -249,7 +261,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const facet = mix(float(FACET_MIN), float(FACET_MAX), saturate(dot(nFlat, keyLight)));
   // ── Nivel DÍA/NOCHE CONTINUO (respira la hora): de día full → de noche un piso que VARÍA con la luna (cenit
   //    brillante → horizonte tenue). Antes era binario (saltaba a full-brillo y no cambiaba en todo el día). ──
-  const nightFloor = float(NIGHT_LEVEL).mul(mix(float(NIGHT_MOON_MIN), float(1), saturate(moonUpU)));
+  const nightFloor = float(NIGHT_LEVEL).mul(mix(float(NIGHT_MOON_MIN), float(1), saturate(moonEl)));
   const dayLevel = mix(nightFloor, float(1), dayF);
 
   // ── PROFUNDIDAD DEL AGUA EN METROS (ruta viewZ VERIFICADA — evita la normalización [0,1] del «todo blanco»).
@@ -385,6 +397,15 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const sparkle = step(float(SPARKLE_CUTOFF), s1.add(s2));
   const glow = glint.mul(GLINT_INT).add(sparkle.mul(SPARKLE_INT)).mul(sunOn);
 
+  // Destello de la LUNA (noche): MISMO mecanismo por faceta que el sol, con el half-vector de la luna → el lago
+  // refleja la luna igual que refleja el sol. Gateado por la luna sobre el horizonte + su intensidad (0 de día,
+  // porque de día la luna está apagada/bajo el horizonte). Intensidad propia y baja: el glow no pasa por dayLevel.
+  const halfMoon = normalize(moonDirU.add(viewDir));
+  const ndhMoon = saturate(dot(nFlat, halfMoon));
+  const glintMoon = smoothstep(e0, e0.add(GLINT_BAND), ndhMoon).mul(graze);
+  const moonOn = saturate(moonEl.mul(4)).mul(saturate(moonIntU)); // luna arriba y encendida
+  const glowMoon = glintMoon.mul(GLINT_MOON_INT).mul(moonOn);
+
   // TINTE del SOL (respira la hora): el agua se calienta con el COLOR REAL del sol cuando está sobre el horizonte
   // (cálido al atardecer, neutro al mediodía), y vuelve a neutro de noche. sunUp = 1 con el sol arriba (incluye el
   // atardecer, aunque el sol esté bajo) → 0 de noche. Es lo que ataba el agua a la HORA como el terreno.
@@ -396,16 +417,20 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   //  · `dayLevel` (continuo) atenúa con el sol bajo y de noche; `sunTint` da el color de la hora.
   //  · `saturate` mantiene el agua ESTILIZADA (LDR) → sin reventón HDR que ACES vira a morado bajo el agua.
   const surf = mix(withSky, foamCol, foam).mul(facet).mul(dayLevel).mul(sunTint);
-  mat.colorNode = saturate(surf.add(sunColU.mul(glow))); // glint ya gateado por sunOn (0 de noche)
+  // + destello del SOL (día, gateado por sunOn) y de la LUNA (noche, gateado por moonOn) → el lago SIEMPRE refleja
+  // el astro que esté arriba, con el color real de ese astro (cálido el sol, frío la luna).
+  mat.colorNode = saturate(surf.add(sunColU.mul(glow)).add(moonColU.mul(glowMoon)));
   mat.opacityNode = clip;
 
   return {
     material: mat,
-    tick: (sunDir, sunInt, sunCol, moonUp) => {
+    tick: (sunDir, sunInt, sunCol, moonDir, moonCol, moonInt) => {
       if (sunDir) sunDirU.value.copy(sunDir);
       if (sunInt !== undefined) sunIntU.value = sunInt;
       if (sunCol) sunColU.value.copy(sunCol);
-      if (moonUp !== undefined) moonUpU.value = moonUp;
+      if (moonDir) moonDirU.value.copy(moonDir);
+      if (moonCol) moonColU.value.copy(moonCol);
+      if (moonInt !== undefined) moonIntU.value = moonInt;
     },
     setWaterColor: (c) => {
       waterColU.value.copy(c);

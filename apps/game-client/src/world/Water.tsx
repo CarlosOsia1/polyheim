@@ -137,6 +137,8 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
   const outColor = useRef(new THREE.Color()).current;
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
+  const moonDirVec = useRef(new THREE.Vector3()).current;
+  const moonColVec = useRef(new THREE.Color()).current;
 
   // `mesh`, `tick` y `setWaterColor` salen del MISMO `useMemo` → SIEMPRE consistentes: el material renderizado
   // ES el que `tick`/`setWaterColor` actualizan. (Antes se seteaban `tickRef`/`setColorRef` como efecto dentro
@@ -168,8 +170,10 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
     const p = atmo.current;
     sunDirVec.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]);
     sunColVec.setRGB(p.sunColor[0], p.sunColor[1], p.sunColor[2], THREE.SRGBColorSpace);
-    const moonUp = Math.max(0, p.moonDir[1]); // elevación de la luna → varía el brillo del agua por la noche
-    body.tick(sunDirVec, p.sunIntensity, sunColVec, moonUp);
+    // La LUNA real: su elevación varía el brillo nocturno con la hora, y su dirección+color dan su REFLEJO en el lago.
+    moonDirVec.set(p.moonDir[0], p.moonDir[1], p.moonDir[2]);
+    moonColVec.setRGB(p.moonColor[0], p.moonColor[1], p.moonColor[2], THREE.SRGBColorSpace);
+    body.tick(sunDirVec, p.sunIntensity, sunColVec, moonDirVec, moonColVec, p.moonIntensity);
     composeSeasonTint(waterBase, 'water', outColor);
     body.setWaterColor(outColor);
   });
