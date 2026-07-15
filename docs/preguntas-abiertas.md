@@ -35,15 +35,39 @@
 - ✅ **ARQUITECTURA REVISADA (D119): veredicto «SANA»** — refactor aplicado (código muerto borrado, `tintBySeason`
   reusado como patrón vivo, `waterBaseAt` puro, `'agua'`→`'water'`); + **garantía «nunca más»** de D117 (regla dura
   en CLAUDE.md + guardrail en `cells.test.ts`). El agua es la plantilla honesta que los arbustos/props copiarán.
-- ⏳ **SIGUIENTE:** (a) rematar el LOOK del agua con los ojos de Carlos (espuma/olas/paleta); (b) **P3 = el NADO**
-  (moveMode suelo/aire/agua derivado+almacenado que VIAJA por el wire como `grounded`, flotación amortiguada+
-  clampeada, `WATER_DRAG` ~0.5, `SWIM_SPEED` 2.5 m/s, salto deshabilitado en agua + exit-hop, sin atacar D46 —
-  **YA investigado**; síntesis completa, listo para implementar sobre `applyMovement3D`).
+- ✅ **P2 CERRADO — EL AGUA QUEDÓ LISTA (D122, confirmado por Carlos).** Pulido final: iluminación **por HORA**
+  (Lambert sobre la elevación del sol; se separó el gate `sunUp` del brillo `dayLight` — antes era por baldes
+  día/noche/amanecer/atardecer) · agua alimentada del sol/luna REALES del bus `atmo` · **reflejo de la LUNA** (nunca
+  existió: el glint iba gateado por `sunOn`) · noche viva (cielo lunar en el fresnel + grado nocturno Purkinje que
+  mató el verde «ácido») · gradiente de profundidad que se pierde de noche · espuma **worley celular** · variación de
+  triángulos restaurada (`nShade`: regresión de `WAVE_SCALE` 0.9→0.2) · lluvia/nieve ya no quedan detrás del agua.
+- ⏳ **SIGUIENTE: P3 = el NADO** (moveMode suelo/aire/agua derivado+almacenado que VIAJA por el wire como
+  `grounded`, flotación amortiguada+clampeada, `WATER_DRAG` ~0.5, `SWIM_SPEED` 2.5 m/s, salto deshabilitado en
+  agua + exit-hop, sin atacar D46 — **YA investigado**; síntesis completa, listo para implementar sobre
+  `applyMovement3D`). **Decisión previa pendiente:** la cámara submarina (ver 🆕 abajo).
 - ⬜ **P4** ríos por drenaje (agua procedural REAL; regiones fluviales 512 m + Red Blob + Priority-Flood;
   el lago-test es un PUENTE) · **P5** cascadas + enlace canónico Lago Espejo/Manso (D52) por stamp Capa 2.
 
 **📋 PENDIENTES DE F1 (tras agua+nado):** semilla/máscara circular del P1 (D99) · sonido ambiente (D102) ·
 Electron (D106). Luego **F2** (combate/parry EN RED — el riesgo nº1 de diseño).
+
+**🆕 PREGUNTAS ABIERTAS QUE SALIERON DE D122 (S5):**
+- 🟠 **P-A1. CÁMARA SUBMARINA — ¿se reabre?** (pedido de Carlos, S5). **D116 la había descartado** («cámara
+  submarina: NO, D46 es superficial»), pero ese razonamiento tiene un HUECO: se dijo que no porque no hay buceo
+  (D46), y eso ignora que la cámara es de **TERCERA PERSONA** — se hunde bajo la lámina aunque el jugador nade en
+  superficie (ya pasó: el bug «bajo el agua me veo psicodélico» de D118). O sea: **NO contradice el «sin buceo»**;
+  es render/cámara, no contenido subacuático. Sub-preguntas: (a) ¿efecto de pantalla completa conmutado en el centro
+  de la cámara (barato, estándar, «salta» en el borde) o **línea de agua real** partiendo la pantalla (Subnautica /
+  Sea of Thieves / AC Black Flag — necesita la lámina renderizada DESDE ABAJO + máscara en screen-space, bastante
+  más trabajo)? (b) ¿entra en P3 (nado) o queda como pulido posterior? Nota técnica: hoy el material del agua es
+  `FrontSide` → desde abajo la lámina **se culea** (no se ve), así que cualquier opción necesita al menos
+  `DoubleSide` + su tratamiento.
+- 🟠 **P-A2. LA LUZ DEL MUNDO ES PLANA DE ~8am A ~3pm.** Hallazgo de D122: los keyframes `dia` (t=0.333) y
+  `dia-tardio` (t=0.625) de `biomes.ts`/`presets.ts` son **IDÉNTICOS** (sunIntensity 2.4, sunColor, ambiente y
+  exposición) → **todo el mundo** (terreno/árboles, no solo el agua) tiene la misma luz ~7 h de juego; lo único que
+  cambia es la dirección del sol y las sombras. El AGUA ya se independizó (va por elevación, D122), pero el resto
+  no. ¿Se meten keyframes intermedios (mediodía real más intenso/cenital)? **Toca la atmósfera heredada de OSIA
+  (D100 «el clima de OSIA tal cual»)** → sería una divergencia CONSCIENTE a registrar, como la niebla de D108.
 
 **📝 PENDIENTES DE DOC (mantener la biblia coherente con el código):**
 - **doc 05-combate:** matriz de defensa (salto = evasión posicional de ataques bajos, sin i-frames — D115).

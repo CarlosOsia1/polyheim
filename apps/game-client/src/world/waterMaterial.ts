@@ -162,9 +162,18 @@ const NIGHT_DESAT = 0.35; // cuánto tira el color de agua hacia gris-luma de no
 const NIGHT_COOL = 0.6; //   cuánto tira el color de agua hacia el azul lunar de noche
 // El agua debe RESPIRAR LA HORA como el terreno (antes: día/noche BINARIO + color de sol FIJO → se veía igual a
 // toda hora). Se alimenta del sol REAL de la atmósfera (dir/color/intensidad + elevación de la luna). Perillas:
-const DAY_RAMP = 2.5; //      qué tan gradual es amanecer/atardecer (bajo = más gradual; el agua se atenúa con el sol bajo)
+// ⚠️ REGRESIÓN DE DISEÑO ARREGLADA: la iluminación del agua era por BALDES (día / noche / amanecer / atardecer) y
+// NO por hora — `saturate(sunEl * 2.5)` saturaba a 1 con el sol a solo ~24°, así que de ~8am a ~3pm el agua tenía
+// EXACTAMENTE el mismo tono (elevación 8am=0.47 vs 1pm=0.91 → ambas saturaban a 1: se tiraba la señal). FIX: el
+// brillo lo manda la ELEVACIÓN del sol, que sube y baja de forma CONTINUA toda la hora (`sunDirFor` = sin del ángulo).
+const SUN_HORIZON = 0.08; // elevación a la que el sol cuenta como «arriba»: es el GATE día/noche, NO el brillo
+// Curva del brillo diurno sobre la elevación. 1 = LAMBERT FÍSICO (irradiancia ∝ sin(elevación)) = lo «realista»
+// que pidió Carlos: las 8am claramente más tenues que la 1pm. <1 levanta las mañanas (más artístico, menos contraste).
+const DAY_CURVE = 1.0;
 const SUN_TINT_STR = 0.35; // cuánto tiñe el COLOR del sol al agua (cálido al atardecer, neutro al mediodía)
-const NIGHT_MOON_MIN = 0.55; // brillo nocturno con la luna en el horizonte, relativo a la luna en cenit → la noche VARÍA con la hora
+// Brillo nocturno con la luna en el HORIZONTE, relativo a la luna en CENIT → la noche también varía con la hora:
+// las 12 con la luna en el centro (elev. 0.94) es más clara que las 8pm con la luna saliendo (elev. 0.24).
+const NIGHT_MOON_MIN = 0.35;
 
 // ── Destello por FACETA del SOL y de la LUNA (el «brillo natural» del lago: unas caras captan la luz y otras no,
 //    look low-poly). Es un DESTELLO, no un espejo: solo al RASANTE (`graze`) y solo donde la faceta apunta al
@@ -265,9 +274,13 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const viewDir = normalize(cameraPosition.sub(pw));
   const sunEl = max(float(0), sunDirU.y) as unknown as FloatNode; // elevación del sol (0 de noche)
   const sunOn = sunEl.mul(sunIntU); // 0 de noche
-  // Factor DÍA (1 a pleno día → 0 de noche), rampa rápida cerca del horizonte. Reusado por el nivel día/noche,
-  // el grado nocturno del color del agua y la blancura de la espuma → una sola fuente de «qué tan de noche es».
-  const dayF = saturate(sunEl.mul(DAY_RAMP)) as unknown as FloatNode;
+  // Dos señales DISTINTAS (antes eran una sola saturada, y ahí estaba el bug de «todo el día un tono»):
+  // 1) SOL ARRIBA: 1 en CUALQUIER hora de día, 0 de noche. Es el GATE día/noche (grado nocturno, cielo reflejado,
+  //    blancura de espuma) — NO debe mandar el brillo.
+  const sunUp = smoothstep(float(0), float(SUN_HORIZON), sunEl) as unknown as FloatNode;
+  // 2) BRILLO diurno CONTINUO POR HORA: nace de la ELEVACIÓN del sol (sube del amanecer al mediodía y baja al
+  //    atardecer, sin saturar) → 8am ≠ 1pm, que es lo que faltaba. Lambert con DAY_CURVE = 1.
+  const dayLight = pow(sunEl, float(DAY_CURVE)) as unknown as FloatNode;
   const moonEl = max(float(0), moonDirU.y) as unknown as FloatNode; // elevación de la luna (0 bajo el horizonte)
 
   // ── Sombreado por FACETA (look low-poly) → HACE VISIBLE el oleaje en un material unlit: cada cara capta la
@@ -277,7 +290,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   // ── Nivel DÍA/NOCHE CONTINUO (respira la hora): de día full → de noche un piso que VARÍA con la luna (cenit
   //    brillante → horizonte tenue). Antes era binario (saltaba a full-brillo y no cambiaba en todo el día). ──
   const nightFloor = float(NIGHT_LEVEL).mul(mix(float(NIGHT_MOON_MIN), float(1), saturate(moonEl)));
-  const dayLevel = mix(nightFloor, float(1), dayF);
+  const dayLevel = mix(nightFloor, float(1), dayLight);
 
   // ── PROFUNDIDAD DEL AGUA EN METROS (ruta viewZ VERIFICADA — evita la normalización [0,1] del «todo blanco»).
   //    viewZ es NEGATIVO hacia adelante; la escena (fondo) está más lejos = más negativa → fragViewZ − sceneViewZ
@@ -342,7 +355,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const waterCol = mix(shallow, deep, depthTd);
   // GRADO NOCTURNO (issue: verde «ácido» de noche): desatura hacia su luma (bastones/Purkinje: rojo bajo) y enfría
   // hacia un azul lunar. De día (dayF=1 → nightAmt=0) es no-op. El brillo lo baja aparte ×dayLevel (no se duplica).
-  const nightAmt = oneMinus(dayF) as unknown as FloatNode;
+  const nightAmt = oneMinus(sunUp) as unknown as FloatNode; // gate, NO el brillo: a las 8am es día pleno (0), no «medio noche»
   const SCOTOPIC = vec3(0.1, 0.55, 0.35); // pesos de luma nocturnos (el rojo casi no cuenta)
   const MOON = vec3(0.55, 0.7, 1.0); //      casta fría de la luna (hue ~215°)
   const waterLum = dot(waterCol, SCOTOPIC);
@@ -360,10 +373,10 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   // Usa la normal de SOMBREADO (nShade, exagerada): así CADA triángulo refleja distinta cantidad de cielo → unos
   // salen más claros y otros más teal = LA variación de color de los triángulos del look low-poly (con la normal
   // real y el estanque calmo, el fresnel era uniforme y el agua se veía lisa).
-  const skyTintDN = mix(color(NIGHT_SKY_TINT), color(SKY_TINT), dayF);
+  const skyTintDN = mix(color(NIGHT_SKY_TINT), color(SKY_TINT), sunUp);
   const fres = pow(oneMinus(saturate(dot(nShade, viewDir))), float(5))
     .mul(FRESNEL_STR)
-    .mul(mix(float(NIGHT_SHEEN), float(1), dayF));
+    .mul(mix(float(NIGHT_SHEEN), float(1), sunUp));
   const withSky = mix(body, skyTintDN, fres);
 
   // ── FOAM DE INTERSECCIÓN CELULAR. Estructura PROBADA (la que le gustó a Carlos): banda de orilla `shoreProx`
@@ -400,7 +413,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const foamCol = mix(
     mix(shallow, vec3(1, 1, 1), float(FOAM_WHITE_NIGHT)),
     mix(shallow, vec3(1, 1, 1), float(FOAM_WHITE_DAY)),
-    dayF,
+    sunUp,
   );
 
   // Glint del sol por-faceta (destello al rasante) + sparkle. Solo de día. UNLIT → se SUMA al color.
@@ -424,10 +437,8 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const moonOn = saturate(moonEl.mul(4)).mul(saturate(moonIntU)); // luna arriba y encendida
   const glowMoon = glintMoon.mul(GLINT_MOON_INT).mul(moonOn);
 
-  // TINTE del SOL (respira la hora): el agua se calienta con el COLOR REAL del sol cuando está sobre el horizonte
-  // (cálido al atardecer, neutro al mediodía), y vuelve a neutro de noche. sunUp = 1 con el sol arriba (incluye el
-  // atardecer, aunque el sol esté bajo) → 0 de noche. Es lo que ataba el agua a la HORA como el terreno.
-  const sunUp = smoothstep(float(0), float(0.12), sunEl);
+  // TINTE del SOL: el agua se calienta con el COLOR REAL del sol mientras esté sobre el horizonte (cálido al
+  // atardecer, neutro al mediodía) y vuelve a neutro de noche. Reusa el `sunUp` de arriba (fuente ÚNICA del gate).
   const sunTint = mix(vec3(1, 1, 1), sunColU, sunUp.mul(SUN_TINT_STR));
 
   // Composición final: (cuerpo+cielo → espuma) × sombreado por FACETA × nivel día/noche × tinte del sol + glint.
