@@ -3,9 +3,17 @@ import assert from 'node:assert/strict';
 import {
   applyMovement,
   COYOTE_S,
+  SWIM_SPEED,
+  SWIM_VMAX,
+  SWIM_BUOYANCY,
+  SWIM_VDRAG,
+  SWIM_FLOAT_DEPTH,
+  WATER_ENTER_DEPTH,
+  WATER_EXIT_DEPTH,
   type MoveState,
   type MoveInput,
   type HeightSampler,
+  type WaterSampler,
 } from '@polyheim/shared';
 
 /**
@@ -108,5 +116,166 @@ test('cuesta abajo suave: sigue PEGADO al terreno (sin parpadeo airborne)', () =
     applyMovement(s, fwdX, DT, [], slope);
     assert.equal(s.grounded, true, `tick ${i}: pegado al bajar la cuesta (no parpadea airborne)`);
     assert.ok(Math.abs((s.y ?? 0) - slope(s.x, s.z)) < 1e-9, 'y pegado exacto al relieve');
+  }
+});
+
+/**
+ * ── NADO SUPERFICIAL (P3 · D46/D116) — golden + DETERMINISMO + NO-DESTRUCTIVIDAD.
+ * Samplers SINTÉTICOS: lecho plano en y=0 y lámina de agua a y=5 (5 m de hondo) → el nado se prueba como
+ * MATEMÁTICA PURA, aislada del agua real de @polyheim/terrain (que ya tiene sus propios golden).
+ * La regla dura: SIN `water` la sim debe comportarse EXACTAMENTE como antes (opt-in, igual que el salto).
+ */
+const lake: WaterSampler = () => 5; // lámina a y=5 sobre lecho plano y=0 ⇒ 5 m de columna
+const dry: WaterSampler = () => null; // tierra seca en todas partes
+
+/** Corre `n` ticks de la sim con agua y devuelve el estado. */
+function swimFor(s: MoveState, input: MoveInput, n: number, water: WaterSampler = lake): MoveState {
+  for (let i = 0; i < n; i++) applyMovement(s, input, DT, [], flat, water);
+  return s;
+}
+
+test('nado: OPT-IN — sin waterSampler la sim es IDÉNTICA bit a bit (no-destructivo, como el salto)', () => {
+  // Misma semilla de estado e inputs: con `undefined` y con un sampler SECO deben coincidir exactamente.
+  const a = grounded(0);
+  const b = grounded(0);
+  for (let i = 0; i < 40; i++) {
+    applyMovement(a, jumpTap, DT, [], flat); // sin agua (firma histórica)
+    applyMovement(b, jumpTap, DT, [], flat, dry); // con sampler seco
+  }
+  assert.deepEqual({ y: a.y, vy: a.vy, x: a.x, z: a.z }, { y: b.y, vy: b.vy, x: b.x, z: b.z });
+  assert.equal(a.swimming, false, 'sin agua jamás se entra en modo nado');
+});
+
+test('nado: cayendo al lago se ENTRA en modo agua y el cuerpo FLOTA a la línea (cabeza fuera, sin buceo D46)', () => {
+  const s: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 9, vy: 0, grounded: false, airTime: 1, jumpBuffer: Infinity };
+  swimFor(s, idle, 240); // 4 s: cae, entra, se estabiliza
+  assert.equal(s.swimming, true, 'dentro del lago el modo es AGUA');
+  assert.ok(Math.abs((s.y as number) - (5 - SWIM_FLOAT_DEPTH)) < 0.05, `flota en la línea (y≈${5 - SWIM_FLOAT_DEPTH})`);
+  assert.ok(Math.abs(s.vy as number) < 0.1, 'la flotación está AMORTIGUADA: reposa, no rebota como corcho');
+  assert.equal(s.grounded, false, 'flotando NO estás grounded (D116)');
+});
+
+test('nado: el clamp vertical se respeta SIEMPRE (ni zambullida balística ni géiser)', () => {
+  const s: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 40, vy: -19, grounded: false, airTime: 3, jumpBuffer: Infinity };
+  for (let i = 0; i < 300; i++) {
+    applyMovement(s, idle, DT, [], flat, lake);
+    if (s.swimming === true) assert.ok(Math.abs(s.vy as number) <= SWIM_VMAX + 1e-9, 'vy nunca excede SWIM_VMAX');
+  }
+});
+
+test('nado: cruzar es LENTO — la rapidez converge a SWIM_SPEED, nunca a MOVE_SPEED (D46: no es atajo)', () => {
+  const s: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 3.75, vy: 0, grounded: false, airTime: 0, jumpBuffer: Infinity };
+  swimFor(s, fwdX, 180); // 3 s nadando de frente
+  const speed = Math.hypot(s.vx, s.vz);
+  assert.ok(Math.abs(speed - SWIM_SPEED) < 0.05, `nada a ~${SWIM_SPEED} m/s (medido ${speed.toFixed(2)})`);
+  assert.ok(s.x > 0, 'avanza hacia +X');
+});
+
+test('nado: el SPRINT no acelera en el agua (nadar rápido sería un atajo)', () => {
+  const base: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 3.75, vy: 0, grounded: false, airTime: 0, jumpBuffer: Infinity };
+  const spr: MoveState = { ...base };
+  swimFor(base, fwdX, 180);
+  swimFor(spr, { ...fwdX, sprint: true }, 180);
+  assert.ok(Math.abs(Math.hypot(spr.vx, spr.vz) - Math.hypot(base.vx, base.vz)) < 1e-9, 'sprint es no-op nadando');
+});
+
+test('nado: HISTÉRESIS — el modo NO parpadea en la banda entre entrar y salir (la razón de almacenarlo)', () => {
+  // Cuerpo dentro de la banda (sumersión entre EXIT y ENTER): el modo debe CONSERVAR su estado previo.
+  const mid = 5 - (WATER_ENTER_DEPTH + WATER_EXIT_DEPTH) / 2; // sumersión = 1.15 m ∈ (1.0, 1.3)
+  const wasSwimming: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: mid, vy: 0, swimming: true, jumpBuffer: Infinity };
+  applyMovement(wasSwimming, idle, DT, [], flat, lake);
+  assert.equal(wasSwimming.swimming, true, 'venía nadando y en la banda SIGUE nadando (no sale antes de tiempo)');
+  const wasWalking: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: mid, vy: 0, swimming: false, grounded: false, jumpBuffer: Infinity };
+  applyMovement(wasWalking, idle, DT, [], flat, lake);
+  assert.equal(wasWalking.swimming, false, 'venía caminando y en la banda NO entra a nadar (sin parpadeo)');
+});
+
+test('nado: el bajío se CAMINA (sumersión < entrada) — no se nada en un charco', () => {
+  const shallow: WaterSampler = () => 0.5; // 0.5 m de agua sobre el lecho: por debajo de WATER_ENTER_DEPTH
+  const s = grounded(0);
+  applyMovement(s, idle, DT, [], flat, shallow);
+  assert.equal(s.swimming, false, 'con medio metro de agua se camina, no se nada');
+  assert.equal(s.grounded, true, 'sigue haciendo pie');
+});
+
+test('nado: SALTAR en agua honda NO hace nada (flotando no estás grounded, D116)', () => {
+  const s: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 3.75, vy: 0, swimming: true, jumpHeld: false, jumpBuffer: Infinity };
+  const y0 = s.y as number;
+  swimFor(s, jumpTap, 12); // 0.2 s pulsando salto en 5 m de agua (lecho lejísimos)
+  assert.equal(s.swimming, true, 'sigue nadando: el salto no lo saca del agua');
+  assert.ok((s.y as number) - y0 < 0.2, 'no hay impulso de salto en agua honda (sin cohete acuático)');
+});
+
+test('nado: EXIT-HOP — en la ORILLA (lecho cerca) el salto SÍ empuja para salir (D116)', () => {
+  // Lámina a 5 y lecho a 3.5 ⇒ 1.5 m de agua (≤ EXIT_HOP_MAX_DEPTH): la orilla. La línea de flotación (3.75)
+  // queda SOBRE el lecho, así que el cuerpo flota de verdad ahí (escenario coherente, no un estado imposible).
+  const shore: HeightSampler = () => 3.5;
+  const s: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 3.75, vy: 0, swimming: true, jumpHeld: false, jumpBuffer: Infinity };
+  applyMovement(s, jumpTap, DT, [], shore, lake);
+  assert.ok((s.vy as number) > 0, 'el exit-hop da impulso ASCENDENTE para librar el labio');
+});
+
+test('nado: DETERMINISMO — dos corridas dan traza bit a bit igual (cliente == servidor)', () => {
+  const trace = (): string[] => {
+    const s: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 9, vy: 0, grounded: false, airTime: 1, jumpBuffer: Infinity };
+    const out: string[] = [];
+    for (let i = 0; i < 200; i++) {
+      applyMovement(s, i % 3 === 0 ? fwdX : idle, DT, [], flat, lake);
+      out.push(`${s.y},${s.vy},${s.x},${s.z},${s.vx},${s.vz},${s.swimming}`);
+    }
+    return out;
+  };
+  assert.deepEqual(trace(), trace());
+});
+
+test('nado: GUARDRAIL — la flotación debe estar CRÍTICAMENTE amortiguada (ζ ≥ 1), o el jugador «brinca»', () => {
+  // Bug REAL de P3 (visto por Carlos): con k=30 y c=6 → ζ=0.55 (subamortiguado) el avatar oscilaba sin parar
+  // —se hundía y volvía a subir—, y la reconciliación lo re-excitaba 20 veces/s así que jamás se asentaba.
+  // El invariante físico del oscilador ÿ = −k·(y−flot) − c·ẏ es ζ = c / (2·√k). Este test rompe si alguien
+  // vuelve a tocar el par a una zona que oscila. Es el chequeo que faltaba.
+  const zeta = SWIM_VDRAG / (2 * Math.sqrt(SWIM_BUOYANCY));
+  assert.ok(zeta >= 1, `ζ=${zeta.toFixed(2)} < 1: la flotación OSCILARÍA (subamortiguada). Sube SWIM_VDRAG o baja SWIM_BUOYANCY.`);
+});
+
+test('nado: la flotación NO hace SOBREPICO — se posa en la línea sin rebotar (consecuencia de ζ≥1)', () => {
+  // Cae al lago desde arriba y se observa la traza: con ζ≥1 la altura NUNCA supera la línea de flotación
+  // (no hay rebote de corcho). Es la comprobación de COMPORTAMIENTO del invariante de arriba.
+  const s: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 9, vy: 0, grounded: false, airTime: 1, jumpBuffer: Infinity };
+  const floatY = 5 - SWIM_FLOAT_DEPTH;
+  let maxAfterEntry = -Infinity;
+  for (let i = 0; i < 400; i++) {
+    applyMovement(s, idle, DT, [], flat, lake);
+    if (s.swimming === true) maxAfterEntry = Math.max(maxAfterEntry, s.y as number);
+  }
+  assert.ok(maxAfterEntry <= floatY + 0.02, `sin sobrepico: máx ${maxAfterEntry.toFixed(3)} ≤ línea ${floatY}`);
+});
+
+test('nado: GUARDRAIL — FLOTACIÓN > ENTRADA > SALIDA, o el nado es un estado INESTABLE (el avatar «brinca»)', () => {
+  // Bug REAL de P3 (visto por Carlos, diagnosticado con el HUD: sumersión 1.30 vs umbral 1.3 y «nadando: no»).
+  // La posición de EQUILIBRIO del muelle (la línea de flotación) DEBE seguir cumpliendo la condición de ENTRADA.
+  // Con FLOAT(1.25) < ENTER(1.3) el nado solo se sostenía por la histéresis: como la reconciliación re-siembra
+  // `swimming` del server 20 veces/s, al resetearse ya no se podía RE-entrar desde la línea → gravedad → hundirse
+  // → cruzar ENTER → nadar → subir → resetear → ... = oscilación permanente. Este test fija el invariante.
+  assert.ok(
+    SWIM_FLOAT_DEPTH > WATER_ENTER_DEPTH,
+    `FLOAT(${SWIM_FLOAT_DEPTH}) debe ser > ENTER(${WATER_ENTER_DEPTH}): si no, flotar te saca de la condición de entrada y el nado oscila.`,
+  );
+  assert.ok(
+    WATER_ENTER_DEPTH > WATER_EXIT_DEPTH,
+    `ENTER(${WATER_ENTER_DEPTH}) debe ser > EXIT(${WATER_EXIT_DEPTH}): sin banda de histéresis el modo parpadea en la orilla.`,
+  );
+});
+
+test('nado: el estado es AUTO-SOSTENIDO — reseteando `swimming` cada tick (como la reconciliación) NO se hunde', () => {
+  // Simula el caso REAL que rompía: el ancla del server re-siembra `swimming=false` en cada snapshot. Con el
+  // invariante correcto, al flotar la sumersión (1.25) sigue cumpliendo ENTER (1.1) → se re-entra en el acto y
+  // la altura NO se mueve. Antes, esto hacía que el avatar se hundiera y volviera sin parar.
+  const s: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 9, vy: 0, grounded: false, airTime: 1, jumpBuffer: Infinity };
+  swimFor(s, idle, 240); // entra y se estabiliza en la línea
+  const settled = s.y as number;
+  for (let i = 0; i < 120; i++) {
+    s.swimming = false; // ← el reseteo hostil de la reconciliación, cada tick
+    applyMovement(s, idle, DT, [], flat, lake);
+    assert.ok(Math.abs((s.y as number) - settled) < 0.05, `tick ${i}: la altura NO se hunde pese al reseteo (${s.y})`);
   }
 });

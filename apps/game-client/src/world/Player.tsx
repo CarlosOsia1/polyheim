@@ -4,8 +4,16 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useKeyboardControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { applyMovement, MAX_INPUT_DT_S, WORLD_OBSTACLES, type HeightSampler, type MoveState, type Obstacle } from '@polyheim/shared';
-import { surfaceHeightAt, treeCollidersNearInto } from '@polyheim/terrain';
+import {
+  applyMovement,
+  MAX_INPUT_DT_S,
+  WORLD_OBSTACLES,
+  type HeightSampler,
+  type WaterSampler,
+  type MoveState,
+  type Obstacle,
+} from '@polyheim/shared';
+import { surfaceHeightAt, treeCollidersNearInto, waterLevelAt } from '@polyheim/terrain';
 import { getNetClient } from '../net/useNet';
 import { isChatTyping } from '../net/store';
 import { isMenuOpen } from '../settings/settingsStore';
@@ -17,6 +25,7 @@ import { createAvatarMotionState, stepAvatarMotion, type AvatarParts } from './a
 import { occludedCameraDistance } from './cameraOcclusion';
 import { setCameraRay } from './cameraRay';
 import { localPlayer } from './localPlayer';
+import { swimDebug } from './swimDebug';
 import AvatarMesh from './AvatarMesh';
 
 /**
@@ -79,6 +88,9 @@ export default function Player() {
   // Sampler de altura ligado al mundo (F4 S4.1): la MISMA sim 2.5D que el server (freno de pendiente).
   // Closure estable (creada una vez): lee `net.worldSeed` al llamar → cero asignaciones por frame (§7).
   const sampler = useRef<HeightSampler>((x, z) => surfaceHeightAt(net.worldSeed, x, z)).current;
+  // Agua (P3, D46/D116): la MISMA fuente única determinista que el server (`waterLevelAt`) → el nado predicho
+  // coincide bit a bit con el autoritativo, igual que el salto.
+  const water = useRef<WaterSampler>((x, z) => waterLevelAt(net.worldSeed, x, z)?.level ?? null).current;
 
   const yaw = useRef(0);
   const elev = useRef(0.42);
@@ -292,6 +304,8 @@ export default function Player() {
         inputScratch.yaw = yaw.current;
         inputScratch.sprint = sprint;
         inputScratch.jump = false; // en god-walk no se salta (la altura se re-pega al relieve abajo)
+        // SIN agua a propósito: god-walk es noclip de DEV y re-pega la `y` al relieve justo debajo — pasarle el
+        // sampler dejaría `swimming=true` con la altura pisada (estado incoherente). El nado vive en la predicción real.
         applyMovement(local, inputScratch, dt, obstaclesAround(net.worldSeed, local.x, local.z), sampler);
         local.y = surfaceHeightAt(net.worldSeed, local.x, local.z);
       }
@@ -323,7 +337,8 @@ export default function Player() {
         recon.airTime = ss.airTime;
         recon.jumpBuffer = ss.jumpBuffer;
         recon.jumpHeld = ss.jumpHeld;
-        for (const inp of net.pending) applyMovement(recon, inp, inp.dt, obstaclesAround(net.worldSeed, recon.x, recon.z), sampler);
+        recon.swimming = ss.swimming; // v12: se SIEMBRA del ancla (lleva histéresis: re-derivarla divergiría)
+        for (const inp of net.pending) applyMovement(recon, inp, inp.dt, obstaclesAround(net.worldSeed, recon.x, recon.z), sampler, water);
         // Preview del tramo coalescido AÚN no enviado (M4): continuidad exacta — al enviarse, ese
         // mismo dt entra a `pending` y el preview se vuelve replay. Render de 120/144 Hz suave.
         preview.x = recon.x;
@@ -333,6 +348,7 @@ export default function Player() {
         preview.y = recon.y;
         preview.vy = recon.vy;
         preview.grounded = recon.grounded;
+        preview.swimming = recon.swimming;
         preview.airTime = recon.airTime;
         preview.jumpBuffer = recon.jumpBuffer;
         preview.jumpHeld = recon.jumpHeld;
@@ -342,7 +358,10 @@ export default function Player() {
           inputScratch.yaw = yaw.current;
           inputScratch.sprint = sprint;
           inputScratch.jump = jumpQueued.current; // el flanco aún no enviado se predice YA (salto inmediato)
-          applyMovement(preview, inputScratch, sendAccum.current, obstaclesAround(net.worldSeed, preview.x, preview.z), sampler);
+          // ⚠️ El `water` va SÍ O SÍ aquí: este paso es el que produce la `y` RENDERIZADA (`absY = preview.y`).
+          // Sin él, el preview corre la rama SUELO/AIRE (gravedad / pegado al lecho) sobre un estado que venía
+          // NADANDO → cada frame hundía al jugador y el recon lo devolvía a la línea = el avatar «brincando».
+          applyMovement(preview, inputScratch, sendAccum.current, obstaclesAround(net.worldSeed, preview.x, preview.z), sampler, water);
         }
         absX = preview.x;
         absZ = preview.z;
@@ -384,6 +403,11 @@ export default function Player() {
 
     // Render en coord ABSOLUTA (D112 — sin floating-origin): el avatar se dibuja en su coord de mundo;
     // Three lo lleva camera-relative por su modelView fp64 (preciso a cualquier escala, sin «línea»).
+    // DEBUG observable (P3): qué cree la sim predicha sobre el nado, para verlo en el PerfHUD.
+    swimDebug.swimming = preview.swimming === true;
+    swimDebug.playerY = absY;
+    swimDebug.waterY = waterLevelAt(net.worldSeed, absX, absZ)?.level ?? NaN;
+
     g.position.set(absX, absY, absZ);
 
     // Animación procedural (M3): giro con damping, bob de paso, lean, manto y chispa — desde la

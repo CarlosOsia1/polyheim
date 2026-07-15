@@ -19,6 +19,7 @@ import {
   type EntityState,
   type DeltaEntity,
   type HeightSampler,
+  type WaterSampler,
   type MoveState,
   type Obstacle,
 } from '@polyheim/shared';
@@ -56,20 +57,24 @@ export class Instance {
   private readonly visible = new Map<EntityId, Set<EntityId>>();
   // Reutilizado en step() (cero asignaciones/tick). v10: incluye el eje vertical + caché de coyote/buffer;
   // el salto/gravedad solo se activan si hay `sampler` (prod) — sin él (tests), la sim ignora `y` (2.5D).
-  private readonly scratch: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false };
+  private readonly scratch: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false };
   /** Buffer reutilizado por visibleDeltaFor (§7: cero asignaciones/tick con roster estable). */
   private readonly deltaScratch: DeltaEntity[] = [];
   /** Muestreador de altura del mundo (F4 S4.1): la sim 2.5D lo usa para el freno de pendiente.
    *  Inyectado (DIP); ausente en tests → locomoción 2D pura (sin freno). */
   private readonly sampler?: HeightSampler;
+  /** Agua (P3, D46/D116): FUENTE ÚNICA `waterLevelAt` inyectada (DIP). Sin ella (tests) el nado no existe y la
+   *  sim se comporta EXACTAMENTE como antes — opt-in, igual que el salto. */
+  private readonly water?: WaterSampler;
   /** Semilla del mundo (F4 S4.2-H4c): para juntar los árboles-obstáculo. Ausente en tests → sin árboles. */
   private readonly seed?: number;
   /** Buffer reutilizado de obstáculos por input (§7: cero asignaciones/tick). */
   private readonly obstacleScratch: Obstacle[] = [];
 
-  constructor(id: string, sampler?: HeightSampler, seed?: number) {
+  constructor(id: string, sampler?: HeightSampler, seed?: number, water?: WaterSampler) {
     this.id = id;
     this.sampler = sampler;
+    this.water = water;
     this.seed = seed;
   }
 
@@ -98,7 +103,7 @@ export class Instance {
     // v10: nace PEGADO al terreno (y = altura del suelo si hay sampler; 0 en tests 2D), grounded.
     const y = this.sampler ? this.sampler(spawn.x, spawn.z) : 0;
     const rt: EntityRuntime = {
-      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false },
+      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false },
       inputs: [],
       lastSeq: 0,
       simBank: SIM_BANK_CAP_S, // arranca lleno: los primeros inputs entran sin espera
@@ -146,6 +151,7 @@ export class Instance {
       this.scratch.airTime = rt.state.airTime;
       this.scratch.jumpBuffer = rt.state.jumpBuffer;
       this.scratch.jumpHeld = rt.state.jumpHeld;
+      this.scratch.swimming = rt.state.swimming; // v12: modo agua con HISTÉRESIS → se persiste, no se re-deriva
       // Procesa inputs EN ORDEN con su propio dt (igual que el replay del cliente) MIENTRAS alcance
       // el crédito; lo que no alcanza QUEDA en cola para el próximo tick y NO se ackea (QA M5).
       // Honesto con hitch/ráfaga TCP: nada se descarta (se difiere 1-2 ticks, sin snap). Tramposo
@@ -156,7 +162,7 @@ export class Instance {
         rt.simBank -= inp.dt;
         // Obstáculos alrededor de la posición ACTUAL (por input: cubre ráfagas de reconexión sin que el
         // jugador atraviese un árbol que estaba fuera del cull al empezar el tick).
-        applyMovement(this.scratch, inp, inp.dt, this.obstaclesAround(this.scratch.x, this.scratch.z), this.sampler);
+        applyMovement(this.scratch, inp, inp.dt, this.obstaclesAround(this.scratch.x, this.scratch.z), this.sampler, this.water);
         rt.lastSeq = inp.seq; // ackSeq = último seq PROCESADO
         rt.state.yaw = inp.yaw;
         used++;
@@ -175,6 +181,7 @@ export class Instance {
         rt.state.airTime = this.scratch.airTime ?? 0;
         rt.state.jumpBuffer = this.scratch.jumpBuffer ?? Infinity;
         rt.state.jumpHeld = this.scratch.jumpHeld ?? false;
+      rt.state.swimming = this.scratch.swimming ?? false;
       }
     }
   }
@@ -226,6 +233,7 @@ export class Instance {
             y: e.state.y,
             vy: e.state.vy,
             grounded: e.state.grounded,
+            swimming: e.state.swimming, // v12: nado (bit2 de los flags, cero bytes extra)
             airTime: e.state.airTime, // gracia del salto (v11): viaja para reconciliar sin pop
             jumpBuffer: e.state.jumpBuffer,
             jumpHeld: e.state.jumpHeld,

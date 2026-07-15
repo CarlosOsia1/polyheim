@@ -3,6 +3,7 @@ import { seasonAt } from '@polyheim/atmosphere';
 import { subscribePerf, getPerf, type PerfStats } from './perfStore';
 import { worldClock, setTimeOfDay, setPaused, resetClock } from './worldClockRuntime';
 import { biomeTracker } from './biomeTracker';
+import { swimDebug } from './swimDebug';
 import { scatterDebug } from './scatter/scatterDebug';
 
 /** Nombre visible de la estación (los ids viven sin tilde: 'otono'). */
@@ -117,6 +118,30 @@ export default function PerfHUD() {
         label="fade follaje"
         value={scatterDebug.fadeLegacy ? 'LEGADO·dither' : 'determinista'}
         color={scatterDebug.fadeLegacy ? C_WARN : C_OK}
+      />
+      {/* DEBUG del NADO / CÁMARA SUBMARINA (P3) — instrumento OBSERVABLE (D114): dice qué CREE el runtime,
+          para no diagnosticar a ciegas. Se retira cuando el nado esté confirmado por los ojos de Carlos. */}
+      <Row
+        label="nadando"
+        value={swimDebug.swimming ? 'SÍ' : 'no'}
+        color={swimDebug.swimming ? C_WARN : C_OK}
+      />
+      <Row
+        label="y jug / agua"
+        value={
+          Number.isNaN(swimDebug.waterY)
+            ? `${swimDebug.playerY.toFixed(2)} / seco`
+            : `${swimDebug.playerY.toFixed(2)} / ${swimDebug.waterY.toFixed(2)}`
+        }
+      />
+      <Row
+        label="cámara"
+        value={
+          Number.isNaN(swimDebug.camWaterY)
+            ? `${swimDebug.camY.toFixed(2)} / seco`
+            : `${swimDebug.camY.toFixed(2)} / ${swimDebug.camWaterY.toFixed(2)} ${swimDebug.submerged ? '· BAJO' : '· fuera'}`
+        }
+        color={swimDebug.submerged ? C_WARN : C_OK}
       />
       <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · [ ] hora · p pausa · 0 real · 9 fade</div>
     </div>

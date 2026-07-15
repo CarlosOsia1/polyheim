@@ -5,8 +5,8 @@
  */
 
 import type { WebSocket } from 'ws';
-import { asEntityId, type EntityId, type HeightSampler } from '@polyheim/shared';
-import { surfaceHeightAt } from '@polyheim/terrain';
+import { asEntityId, type EntityId, type HeightSampler, type WaterSampler } from '@polyheim/shared';
+import { surfaceHeightAt, waterLevelAt } from '@polyheim/terrain';
 import { config } from './config';
 import { Instance } from './instance';
 import { WeatherDirector } from './weather';
@@ -45,8 +45,11 @@ export function createWorld(): World {
   const worldSeed = config.worldSeed;
   // Sampler ligado a la semilla (cero asignaciones en el hot path: una sola closure por proceso).
   const sampler: HeightSampler = (x, z) => surfaceHeightAt(worldSeed, x, z);
+  // Agua (P3, D46/D116): la MISMA fuente única determinista que usa el cliente (`waterLevelAt`) → el nado es
+  // bit a bit idéntico en ambos lados. Devuelve la cota de la lámina o null (seco). Una closure por proceso.
+  const water: WaterSampler = (x, z) => waterLevelAt(worldSeed, x, z)?.level ?? null;
   return {
-    hub: new Instance('hub', sampler, worldSeed),
+    hub: new Instance('hub', sampler, worldSeed, water),
     worldSeed,
     sampler,
     director: new WeatherDirector(config.biome, Date.now, worldSeed),

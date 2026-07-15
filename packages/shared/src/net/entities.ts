@@ -33,6 +33,10 @@ export type EntityState = {
   jumpBuffer: number;
   /** GRACIA del salto (v11): el bit de salto estaba pulsado el tick anterior (para el FLANCO al reconciliar). */
   jumpHeld: boolean;
+  /** NADO (v12, D46/D116 P3): el cuerpo está en modo AGUA. VIAJA (no se re-deriva) porque lleva HISTÉRESIS
+   *  —entra a WATER_ENTER_DEPTH, sale a WATER_EXIT_DEPTH—: es memoria, y si el cliente la re-derivara,
+   *  en la banda de la orilla divergiría del server. Va GRATIS en el bit2 de los flags que ya existían. */
+  swimming: boolean;
 };
 
 /** Entidad en el hot path (DELTA): SIN handle — el nombre no cambia, no se reenvía cada tick.
@@ -54,4 +58,8 @@ export type DeltaEntity = {
   airTime: number;
   jumpBuffer: number;
   jumpHeld: boolean;
+  /** NADO (v12, D46/D116 P3): el cuerpo está en modo AGUA. VIAJA (no se re-deriva) porque lleva HISTÉRESIS
+   *  —entra a WATER_ENTER_DEPTH, sale a WATER_EXIT_DEPTH—: es memoria, y si el cliente la re-derivara,
+   *  en la banda de la orilla divergiría del server. Va GRATIS en el bit2 de los flags que ya existían. */
+  swimming: boolean;
 };

@@ -126,12 +126,15 @@ class Reader {
 }
 
 /**
- * GRACIA del salto (v11, D115 P4): +3 bytes por entidad para reconciliar coyote/buffer sin pop, sin gastar un
- * f64. Layout: 1 byte de FLAGS (bit0=grounded, bit1=jumpHeld) que reemplaza al viejo byte de grounded, + 1 byte
+ * GRACIA del salto (v11, D115 P4) + NADO (v12, D46/D116 P3): +3 bytes por entidad para reconciliar coyote/buffer
+ * sin pop, sin gastar un f64. **v12 mete `swimming` en el bit2 de los FLAGS que ya existían → CERO bytes extra.**
+ * (`swimming` DEBE viajar, como `grounded`: lleva HISTÉRESIS, así que es memoria y no una derivación pura — si el
+ * cliente lo re-derivara, en la banda de la orilla divergiría del server.)
+ * f64. Layout: 1 byte de FLAGS (bit0=grounded, bit1=jumpHeld, bit2=swimming), + 1 byte
  * `airTime` (ms, satura a 255 → coyote expirado, conductualmente idéntico a cualquier valor >COYOTE_S) + 1 byte
  * `jumpBuffer` (ms, con 255 como CENTINELA de `Infinity` = sin buffer; finito clampa a [0,254], >JUMP_BUFFER_S no dispara).
  */
-type Grace = { grounded: boolean; jumpHeld: boolean; airTime: number; jumpBuffer: number };
+type Grace = { grounded: boolean; jumpHeld: boolean; airTime: number; jumpBuffer: number; swimming: boolean };
 function encU8ms(t: number): number {
   return Math.min(255, Math.max(0, Math.round(t * 1000)));
 }
@@ -139,7 +142,7 @@ function encJumpBuffer(t: number): number {
   return Number.isFinite(t) ? Math.min(254, Math.max(0, Math.round(t * 1000))) : 255;
 }
 function encGrace(w: Writer, e: Grace): void {
-  w.u8((e.grounded ? 1 : 0) | (e.jumpHeld ? 2 : 0));
+  w.u8((e.grounded ? 1 : 0) | (e.jumpHeld ? 2 : 0) | (e.swimming ? 4 : 0));
   w.u8(encU8ms(e.airTime));
   w.u8(encJumpBuffer(e.jumpBuffer));
 }
@@ -147,7 +150,13 @@ function decGrace(rd: Reader): Grace {
   const flags = rd.u8();
   const airTime = rd.u8() / 1000;
   const jb = rd.u8();
-  return { grounded: (flags & 1) !== 0, jumpHeld: (flags & 2) !== 0, airTime, jumpBuffer: jb === 255 ? Infinity : jb / 1000 };
+  return {
+    grounded: (flags & 1) !== 0,
+    jumpHeld: (flags & 2) !== 0,
+    swimming: (flags & 4) !== 0,
+    airTime,
+    jumpBuffer: jb === 255 ? Infinity : jb / 1000,
+  };
 }
 
 /** Serializa un mensaje a binario (Uint8Array). */

@@ -143,6 +143,7 @@ export class NetClient {
     airTime: number; // gracia del salto (v11): la reconciliación la siembra del ancla (sin pop)
     jumpBuffer: number;
     jumpHeld: boolean;
+    swimming: boolean; // v12 (P3): modo AGUA con histéresis → viene del server, NO se re-deriva
   } | null = null;
 
   /** Callbacks de voz (los conecta MeshVoice; NetClient sólo transporta, sin lógica WebRTC). */
@@ -288,7 +289,7 @@ export class NetClient {
         resetAux(); // limpia voz/burbujas de la sesión anterior
         for (const e of msg.entities) {
           if (e.id === msg.selfId)
-            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld };
+            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld, swimming: e.swimming };
           else
             this.remotes.set(e.id, {
               handle: e.handle,
@@ -308,7 +309,7 @@ export class NetClient {
         const now = performance.now();
         for (const e of msg.entities) {
           if (e.id === this.selfId) {
-            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld };
+            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld, swimming: e.swimming };
             continue;
           }
           let r = this.remotes.get(e.id);

@@ -54,7 +54,7 @@ test('round-trip WELCOME y DELTA con entidades', () => {
     tickHz: 20,
     worldSeed: 1337,
     entities: [
-      { id: asEntityId(1), handle: 'carlos', accentColor: '#CBB89A', x: 0, z: 6, yaw: 0, vx: 0, vz: -1.25, y: 12.5, vy: 3.25, grounded: false, airTime: 0.05, jumpBuffer: Infinity, jumpHeld: true },
+      { id: asEntityId(1), handle: 'carlos', accentColor: '#CBB89A', x: 0, z: 6, yaw: 0, vx: 0, vz: -1.25, y: 12.5, vy: 3.25, grounded: false, airTime: 0.05, jumpBuffer: Infinity, jumpHeld: true, swimming: true },
     ],
     atmosphere: { biome: 'bosque-celeste', weather: { kind: 'despejado', intensity: 0 } },
     serverTime: 1_700_000_000_000,
@@ -66,7 +66,7 @@ test('round-trip WELCOME y DELTA con entidades', () => {
     op: S2C.DELTA,
     tick: 100,
     ackSeq: 42,
-    entities: [{ id: asEntityId(1), x: 1.2, z: 5.5, yaw: 0.3, vx: 4.4, vz: -0.75, y: 1.875, vy: -6.5, grounded: false, airTime: 0.12, jumpBuffer: 0.04, jumpHeld: false }],
+    entities: [{ id: asEntityId(1), x: 1.2, z: 5.5, yaw: 0.3, vx: 4.4, vz: -0.75, y: 1.875, vy: -6.5, grounded: false, airTime: 0.12, jumpBuffer: 0.04, jumpHeld: false, swimming: false }],
   };
   assert.deepEqual(decode(encode(delta)), delta);
 });
@@ -126,6 +126,7 @@ test('round-trip ENTITY_JOIN / ENTITY_LEAVE / BYE', () => {
       airTime: 0,
       jumpBuffer: Infinity,
       jumpHeld: false,
+      swimming: false,
     },
   };
   assert.deepEqual(decode(encode(join)), join);

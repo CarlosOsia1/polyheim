@@ -29,6 +29,7 @@ import {
   dFdy,
   mx_noise_float,
   mx_worley_noise_float,
+  frontFacing,
   positionLocal,
   positionWorld,
   screenUV,
@@ -137,6 +138,9 @@ const FRESNEL_STR = 0.35; // reflejo de cielo al rasante (el «brillo de agua»)
 const SKY_TINT = 0xbcd4e6; // color del cielo DIURNO que refleja el agua al rasante (azul pálido)
 // El agua de noche quedaba MATE/muerta porque el reflejo estaba 100 % gateado de día. Ahora de noche refleja un
 // cielo LUNAR (azul frío) con fuerza NIGHT_SHEEN → la superficie capta el cielo nocturno y respira (pedido de Carlos).
+/** CÁMARA SUBMARINA (P3): cuánto pesa el color del agua en el TECHO visto desde dentro (0 = se ve el cielo
+ *  limpio · 1 = techo opaco de agua). El resto es la luz de fuera colándose (`sceneBehind`). */
+const UNDER_CEIL = 0.55;
 const NIGHT_SKY_TINT = 0x46567e; // reflejo del cielo NOCTURNO al rasante (azul lunar)
 const NIGHT_SHEEN = 0.7; //        fuerza del reflejo nocturno relativa al diurno (0 = agua muerta y plana de noche)
 
@@ -229,6 +233,10 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const mat = new MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
+    // DoubleSide (P3, cámara submarina): sumergido HAY que ver la lámina sobre la cabeza — sin ella no parece
+    // que estés dentro del agua, solo una pantalla teñida. ⚠️ NO basta con activar DoubleSide: la receta de
+    // arriba se ROMPE desde abajo (ver `belowCol`), así que la cara de atrás tiene su propio shading.
+    side: THREE.DoubleSide,
   });
 
   // ── OLAS GERSTNER (suma de 4). La fase usa la posición LOCAL SIN desplazar. ──
@@ -448,7 +456,19 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const surf = mix(withSky, foamCol, foam).mul(facet).mul(dayLevel).mul(sunTint);
   // + destello del SOL (día, gateado por sunOn) y de la LUNA (noche, gateado por moonOn) → el lago SIEMPRE refleja
   // el astro que esté arriba, con el color real de ese astro (cálido el sol, frío la luna).
-  mat.colorNode = saturate(surf.add(sunColU.mul(glow)).add(moonColU.mul(glowMoon)));
+  const aboveCol = saturate(surf.add(sunColU.mul(glow)).add(moonColU.mul(glowMoon)));
+
+  // ── CARA DE ABAJO (P3, cámara submarina): la lámina vista DESDE DENTRO del agua. Necesita receta PROPIA, y
+  //    no por poco: con la cámara sumergida `viewDir` apunta hacia ABAJO y `nFlat` está forzada hacia ARRIBA
+  //    ⇒ dot(nFlat, viewDir) < 0 → saturate→0 → oneMinus→1 → pow(1,5)=1 ⇒ **FRESNEL MÁXIMO**: pintaba un
+  //    reflejo de cielo (SKY_TINT) visto desde DEBAJO del agua. Ese era el «azul fuerte» al entrar. La espuma
+  //    y el gradiente de profundidad tampoco aplican (miden la columna de agua HACIA ABAJO).
+  //    Desde dentro la superficie es un TECHO de agua: color HONDO del bioma sobre la luz que se cuela de fuera
+  //    (`sceneBehind` = cielo/orilla refractados). Sin fresnel, sin espuma, sin gradiente.
+  const belowCol = mix(sceneBehind, deep, float(UNDER_CEIL)).mul(dayLevel);
+
+  // `frontFacing` = se mira la cara de ARRIBA (fuera del agua) → receta completa; si no, el techo de agua.
+  mat.colorNode = frontFacing.select(aboveCol, belowCol);
   mat.opacityNode = clip;
 
   return {

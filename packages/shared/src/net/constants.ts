@@ -3,7 +3,7 @@
  * Cliente y servidor DEBEN usar estas mismas para que la simulación coincida.
  */
 
-export const PROTOCOL_VERSION = 11; // +11: la GRACIA del salto (airTime coyote + jumpBuffer + jumpHeld) viaja en EntityState/DeltaEntity → la reconciliación la siembra del ancla (sin pop, D115 P4). +10: salto/gravedad — INPUT lleva bit de salto; y/vy/grounded. +9: sprint (Ctrl, F4).
+export const PROTOCOL_VERSION = 12; // +12: NADO (D46/D116 P3) — `swimming` viaja en el bit2 de los FLAGS que ya existían (CERO bytes extra); DEBE viajar porque lleva HISTÉRESIS (es memoria, no derivación: re-derivarlo divergiría en la orilla). +11: la GRACIA del salto (airTime coyote + jumpBuffer + jumpHeld) viaja en EntityState/DeltaEntity → la reconciliación la siembra del ancla (sin pop, D115 P4). +10: salto/gravedad — INPUT lleva bit de salto; y/vy/grounded. +9: sprint (Ctrl, F4).
 
 /**
  * Versión del CONTRATO de atmósfera (clima/bioma difundido por el server), INDEPENDIENTE de
@@ -66,6 +66,56 @@ export const GROUND_EPS = 0.02; // m. Banda «en el suelo» |y−groundY|. groun
 export const LEDGE_DROP = 0.35; // m. Caes al vacío solo si el terreno baja MÁS que esto en un paso: evita el parpadeo airborne al caminar cuesta abajo.
 export const COYOTE_S = 0.08; // s (~5f). Gracia para saltar tras dejar el borde (game-feel; vive en la sim → se reconcilia gratis).
 export const JUMP_BUFFER_S = 0.12; // s (~7f). Salto pulsado justo antes de tocar suelo: se ejecuta al aterrizar.
+
+/**
+ * ── NADO SUPERFICIAL (D46/D116, P3). Tercer modo de la MISMA sim compartida (`applyMovement3D`), como el
+ *    salto: determinista cliente=servidor. D46: cruzar ríos/lagos nadando es posible, LENTO, SIN atacar, y
+ *    NO es refugio. SIN BUCEO en v1 (contenido subacuático = post-v1) → el cuerpo BUSCA la superficie.
+ *
+ *    ⚠️ El modo AGUA lleva HISTÉRESIS (entra hondo, sale más somero) y por eso se ALMACENA y VIAJA por el
+ *    cable (como `grounded`): sin ella, en la línea de flotación el modo parpadearía tick a tick. Suelo/aire
+ *    siguen DERIVÁNDOSE cada tick (no llevan histéresis) — el único eje nuevo que se almacena es `swimming`.
+ */
+export const SWIM_SPEED = 2.5; // m/s (D46 🟡). Nadar es LENTO: ~57 % de caminar (4.4) — cruzar cuesta, no es atajo.
+export const SWIM_ACCEL = 6; // m/s² hacia la velocidad objetivo. Bajo (vs 18 en suelo) = arranque «con agua», sin patinar.
+export const SWIM_BRAKE = 3; // m/s² al soltar el input: NO frena en seco, se desliza (el arrastre del agua, «WATER_DRAG»).
+/**
+ * ⚠️ INVARIANTE (bug REAL de P3, visto por Carlos): **SWIM_FLOAT_DEPTH > WATER_ENTER_DEPTH > WATER_EXIT_DEPTH**.
+ * La posición de EQUILIBRIO (la línea de flotación) DEBE seguir cumpliendo la condición de ENTRADA. Antes no lo
+ * hacía —FLOAT 1.25 < ENTER 1.3— y el nado era un estado INESTABLE: entrabas a 1.30, el muelle te subía a 1.25,
+ * y ahí ya NO cumplías la entrada; solo te sostenía la histéresis. Como la reconciliación re-siembra `swimming`
+ * del server 20 veces/s, en cuanto se reseteaba a false ya no podías RE-entrar a 1.25 → gravedad → te hundías →
+ * cruzabas 1.30 → nadabas → subías a 1.25 → … = el avatar «brincando» sin parar. `movement.test.ts` tiene un
+ * guardrail que ROMPE si alguien vuelve a invertir el orden.
+ */
+/** Sumersión (m bajo la lámina) para EMPEZAR a nadar. Debe ser MENOR que SWIM_FLOAT_DEPTH (ver invariante). */
+export const WATER_ENTER_DEPTH = 1.1;
+/** Sumersión para DEJAR de nadar. MENOR que la de entrada = HISTÉRESIS: sin esto, en la orilla el modo
+ *  oscilaría suelo↔agua cada tick (y con él la animación, la velocidad y el cable). */
+export const WATER_EXIT_DEPTH = 0.9;
+/** Línea de FLOTACIÓN: a cuántos m bajo la lámina reposan los pies → la cabeza queda FUERA (nado superficial).
+ *  Al flotar aquí la sumersión es 1.25 > ENTER (1.1) ⇒ el estado se SOSTIENE solo: aunque `swimming` se resetee,
+ *  se re-entra en el acto. Esa es la propiedad que faltaba. */
+export const SWIM_FLOAT_DEPTH = 1.25;
+/**
+ * Muelle de flotación hacia la línea (m/s² por m de error) y su amortiguación (1/s). Juntos forman un
+ * OSCILADOR: ÿ = −k·(y − flotación) − c·ẏ. La única cifra que importa es el RATIO DE AMORTIGUACIÓN
+ *   ζ = c / (2·√k)
+ * ⚠️ ζ < 1 = SUBAMORTIGUADO ⇒ el jugador OSCILA (se hunde y vuelve a subir, sin parar): fue un bug real —
+ * con k=30 y c=6 daba ζ=0.55 y Carlos veía el avatar «brincando». Y no se asienta solo, porque la
+ * reconciliación lo re-excita 20 veces por segundo. Por eso este par se elige para ζ ≥ 1 (crítico o
+ * ligeramente sobreamortiguado): llega a la línea de flotación y SE QUEDA, sin rebote de corcho.
+ * Hoy: ζ = 10 / (2·√20) = 1.12. `movement.test.ts` tiene un guardrail que ROMPE si ζ baja de 1.
+ */
+export const SWIM_BUOYANCY = 20;
+export const SWIM_VDRAG = 10;
+/** Clamp DURO de la velocidad vertical en agua (m/s): ni una zambullida balística ni un géiser. Determinista. */
+export const SWIM_VMAX = 3;
+/** Impulso del EXIT-HOP (m/s): saltar EN el agua no hace nada (flotando no estás grounded, D116), salvo en la
+ *  ORILLA — donde da este empujoncito para salir por el labio en vez de quedarse pegado al borde. */
+export const EXIT_HOP_SPEED = 4.5;
+/** Profundidad de agua (m) bajo la cual el salto cuenta como EXIT-HOP (estás haciendo pie en la orilla). */
+export const EXIT_HOP_MAX_DEPTH = 1.8;
 /**
  * Semilla global del mundo por defecto (contrato cliente↔servidor). El server la lee de `WORLD_SEED`
  * y la propaga en `WELCOME`; el cliente deriva de ella la altura del terreno (`@polyheim/terrain`).

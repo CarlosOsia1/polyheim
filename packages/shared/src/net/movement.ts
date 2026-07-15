@@ -23,6 +23,17 @@ import {
   LEDGE_DROP,
   COYOTE_S,
   JUMP_BUFFER_S,
+  SWIM_SPEED,
+  SWIM_ACCEL,
+  SWIM_BRAKE,
+  WATER_ENTER_DEPTH,
+  WATER_EXIT_DEPTH,
+  SWIM_FLOAT_DEPTH,
+  SWIM_BUOYANCY,
+  SWIM_VDRAG,
+  SWIM_VMAX,
+  EXIT_HOP_SPEED,
+  EXIT_HOP_MAX_DEPTH,
 } from './constants';
 import { PLAYER_RADIUS, type Obstacle } from '../world/layout';
 
@@ -44,6 +55,11 @@ export type MoveState = {
   airTime?: number;
   jumpBuffer?: number;
   jumpHeld?: boolean;
+  /** NADO (P3, D46/D116): ¿el cuerpo está en modo AGUA? Es el `moveMode` de D116 reducido a su único eje que
+   *  necesita memoria: suelo/aire se DERIVAN cada tick (sin histéresis), pero agua SÍ lleva histéresis (entra a
+   *  WATER_ENTER_DEPTH, sale a WATER_EXIT_DEPTH) → se ALMACENA y VIAJA por el cable, como `grounded`. Sin esto,
+   *  en la línea de flotación el modo parpadearía tick a tick. */
+  swimming?: boolean;
 };
 
 /**
@@ -58,6 +74,14 @@ export type MoveInput = { f: number; r: number; yaw: number; sprint?: boolean; j
 /** Altura del terreno en (x,z). Se INYECTA (DIP): `@polyheim/shared` no depende de `@polyheim/terrain`; el
  *  cliente y el servidor pasan el mismo sampler ligado a `WORLD_SEED` → misma sim 2.5D bit a bit. */
 export type HeightSampler = (x: number, z: number) => number;
+
+/**
+ * Cota de la SUPERFICIE del agua en (x,z), o `null` si es tierra seca (P3, D46/D116). Se INYECTA igual que el
+ * `HeightSampler` (DIP): `@polyheim/shared` no depende de `@polyheim/terrain`; cliente y servidor pasan el mismo
+ * sampler ligado a `WORLD_SEED` (envoltorio de `waterLevelAt`, la FUENTE ÚNICA determinista) → nado bit a bit
+ * idéntico en ambos lados. OPT-IN: sin él, la sim se comporta EXACTAMENTE como antes (no hay agua).
+ */
+export type WaterSampler = (x: number, z: number) => number | null;
 
 /** Máxima "subida" por metro horizontal admitida (tan de la pendiente máxima). Precalculado. */
 const MAX_WALKABLE_RISE_PER_M = Math.tan(MAX_WALKABLE_SLOPE);
@@ -80,6 +104,7 @@ export function applyMovement(
   dt: number,
   obstacles: readonly Obstacle[],
   sampler?: HeightSampler,
+  water?: WaterSampler,
 ): void {
   // Defensa en profundidad: el codec ya rechaza INPUT con yaw/dtMs no finitos, pero esta función
   // es pura y compartida (la llaman también predicción y tests) — un dt/yaw no finito envenena el
@@ -90,7 +115,7 @@ export function applyMovement(
   // `sampler`. Sin AMBOS se conserva EXACTAMENTE la locomoción 2.5D histórica — los tests dorados y el
   // runtime actual (que aún no pasan `y`) no cambian ni un bit.
   if (sampler !== undefined && state.y !== undefined) {
-    applyMovement3D(state, input, dt, obstacles, sampler);
+    applyMovement3D(state, input, dt, obstacles, sampler, water);
     return;
   }
 
@@ -232,6 +257,7 @@ function applyMovement3D(
   dt: number,
   obstacles: readonly Obstacle[],
   sampler: HeightSampler,
+  water?: WaterSampler,
 ): void {
   const px = state.x;
   const pz = state.z;
@@ -246,6 +272,22 @@ function applyMovement3D(
 
   // ── Suelo DERIVADO + decisión de salto (con la gracia de coyote AÚN por consumir) ──
   const groundY = sampler(px, pz);
+
+  // ── MODO AGUA (P3, D46/D116), con HISTÉRESIS: se entra a nadar cuando el cuerpo se sumerge
+  //    WATER_ENTER_DEPTH y se sale con MENOS (WATER_EXIT_DEPTH) → en la orilla el modo NO parpadea.
+  //    Por eso `swimming` se ALMACENA (y viaja por el cable): es memoria, no una derivación pura.
+  //    Sin `water` (opt-in) esto es un no-op exacto: `swimming` queda false y todo sigue como antes.
+  const waterY = water !== undefined ? water(px, pz) : null;
+  const wasSwimming = state.swimming === true;
+  const submersion = waterY !== null ? waterY - y : -Infinity; // m del cuerpo bajo la lámina
+  const swimming = waterY === null ? false : wasSwimming ? submersion > WATER_EXIT_DEPTH : submersion >= WATER_ENTER_DEPTH;
+
+  if (swimming) {
+    // ── AGUA: NADO SUPERFICIAL (D46: lento, sin atacar, no es refugio; SIN buceo en v1). ──
+    applySwim(state, input, dt, f, r, idle, obstacles, sampler, waterY as number, y, vy);
+    return;
+  }
+
   let grounded = y - groundY <= GROUND_EPS && vy <= 0;
   const jumpDown = input.jump === true;
   const pressEdge = jumpDown && state.jumpHeld !== true; // flanco: el cliente late el edge (sobrevive al coalescing 60→20 Hz)
@@ -305,6 +347,117 @@ function applyMovement3D(
   state.airTime = airTime;
   state.jumpBuffer = jumpBuffer;
   state.jumpHeld = jumpDown;
+  state.swimming = false; // salimos por suelo/aire: el modo agua se apaga (la histéresis ya decidió arriba)
+}
+
+/**
+ * NADO SUPERFICIAL (P3, D46/D116) — el TERCER modo de la misma sim compartida. Filosofía D46: cruzar ríos/lagos
+ * es posible pero LENTO (2.5 vs 4.4 m/s caminando), sin atacar, y el agua NO es refugio. SIN BUCEO en v1 → el
+ * cuerpo BUSCA la superficie: un muelle AMORTIGUADO lo lleva a la línea de flotación (cabeza fuera) con la
+ * velocidad vertical CLAMPEADA → ni zambullida balística al caer, ni rebote de corcho eterno. Determinista
+ * (mismo Euler semi-implícito + mismo dt del replay ⇒ cliente == servidor bit a bit, como el salto D115).
+ *
+ * SALTO: deshabilitado nadando (flotando NO estás grounded, D116) — EXCEPTO el EXIT-HOP: si el lecho está cerca
+ * (haciendo pie en la orilla) el salto da el empujón para salir por el labio en vez de quedarse pegado al borde.
+ */
+function applySwim(
+  state: MoveState,
+  input: MoveInput,
+  dt: number,
+  f: number,
+  r: number,
+  idle: boolean,
+  obstacles: readonly Obstacle[],
+  sampler: HeightSampler,
+  waterY: number,
+  y0: number,
+  vy0: number,
+): void {
+  let y = y0;
+  let vy = vy0;
+
+  // ── Horizontal: MISMO patrón de persecución con Δv acotado que suelo/aire, con las cifras del agua.
+  pursueSwim(state, input, dt, f, r, idle);
+  state.x += state.vx * dt;
+  state.z += state.vz * dt;
+  resolveCollisions(state, obstacles);
+
+  // ── Vertical: muelle hacia la línea de flotación + AMORTIGUACIÓN + clamp duro (D116: «amortiguada+clampeada»).
+  //    El muelle solo empuja hacia la superficie; la amortiguación mata la oscilación de corcho; el clamp hace
+  //    la caída al agua creíble y, sobre todo, dt-independiente (determinista, como TERMINAL_VELOCITY).
+  const floatY = waterY - SWIM_FLOAT_DEPTH;
+  vy += (floatY - y) * SWIM_BUOYANCY * dt;
+  vy -= vy * SWIM_VDRAG * dt;
+  if (vy > SWIM_VMAX) vy = SWIM_VMAX;
+  else if (vy < -SWIM_VMAX) vy = -SWIM_VMAX;
+
+  // ── EXIT-HOP en la ORILLA (el salto nadando no hace nada en aguas hondas — D116).
+  const bedY = sampler(state.x, state.z);
+  const jumpDown = input.jump === true;
+  const pressEdge = jumpDown && state.jumpHeld !== true; // mismo flanco que el salto (sobrevive al coalescing)
+  if (pressEdge && waterY - bedY <= EXIT_HOP_MAX_DEPTH) vy = EXIT_HOP_SPEED;
+
+  y += vy * dt;
+  if (y < bedY) {
+    y = bedY; // el LECHO sigue siendo suelo: se hace pie en el bajío, no se atraviesa
+    vy = 0;
+  }
+
+  state.y = y;
+  state.vy = vy;
+  state.grounded = false; // flotando NO estás grounded (D116) → el salto normal jamás engancha en el agua
+  state.airTime = 0; // sin coyote desde el agua (no acabas de dejar un borde)
+  state.jumpBuffer = Infinity; // no se buffea un salto mientras nadas
+  state.jumpHeld = jumpDown;
+  state.swimming = true;
+}
+
+/** Locomoción horizontal NADANDO: misma persecución con Δv acotado, pero LENTA (SWIM_SPEED) y con el arrastre
+ *  del agua al soltar (SWIM_BRAKE ≪ MOVE_BRAKE → se desliza, no frena en seco). El SPRINT no aplica a propósito:
+ *  nadar rápido sería un atajo y D46 quiere que cruzar CUESTE. */
+function pursueSwim(
+  state: MoveState,
+  input: MoveInput,
+  dt: number,
+  f: number,
+  r: number,
+  idle: boolean,
+): void {
+  let tvx = 0;
+  let tvz = 0;
+  if (!idle) {
+    const sin = Math.sin(input.yaw);
+    const cos = Math.cos(input.yaw);
+    const fwdX = -sin;
+    const fwdZ = -cos;
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    let mx = fwdX * f + rightX * r;
+    let mz = fwdZ * f + rightZ * r;
+    const len = Math.sqrt(mx * mx + mz * mz);
+    if (len > 0) {
+      mx /= len;
+      mz /= len;
+      tvx = mx * SWIM_SPEED;
+      tvz = mz * SWIM_SPEED;
+    }
+  }
+  const dvx = tvx - state.vx;
+  const dvz = tvz - state.vz;
+  const dLen = Math.sqrt(dvx * dvx + dvz * dvz);
+  const maxDv = (idle ? SWIM_BRAKE : SWIM_ACCEL) * dt;
+  if (dLen <= maxDv) {
+    state.vx = tvx;
+    state.vz = tvz;
+  } else {
+    const s = maxDv / dLen;
+    state.vx += dvx * s;
+    state.vz += dvz * s;
+  }
+  if (idle && Math.sqrt(state.vx * state.vx + state.vz * state.vz) < MOVE_STOP_EPS) {
+    state.vx = 0;
+    state.vz = 0;
+  }
 }
 
 /** Locomoción horizontal EN SUELO: réplica exacta del bloque 2.5D (velocidad objetivo → persecución con
