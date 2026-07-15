@@ -121,14 +121,24 @@ const FOAM_EDGE_HI = 4.5; //  umbral alto (banda de AA del borde)
 // de día casi blanca (lee bien); de noche mayormente color de agua (el blanco puro destacaba como anillo).
 const FOAM_WHITE_DAY = 0.7; //   día: 70 % hacia blanco (teñida un 30 % de agua)
 const FOAM_WHITE_NIGHT = 0.3; // noche: 30 % hacia blanco (mayormente color de agua)
+// El GRADIENTE DE PROFUNDIDAD (bajío CLARO → hondo oscuro; el aro claro de la orilla que marcó Carlos) se PIERDE
+// con la hora: pleno al MEDIODÍA, y de noche el lago queda UNIFORME (todo hondo/opaco) → sin la banda clara del
+// bajío que de noche lo hacía parecer «otra cosa». Umbrales en ELEVACIÓN del sol (sunEl), NO en dayF (full casi
+// todo el día → no serviría para el atardecer):
+const DEPTH_DAY_LO = 0.12; // bajo esta elevación del sol el color es UNIFORME (atardecer entrado / noche → sin aro)
+const DEPTH_DAY_HI = 0.5; //  sobre esta elevación el gradiente de profundidad es PLENO (mediodía)
 
 // ── Recorte de orilla CONFORMADO al terreno (depth-buffer) ──
 const EDGE_M = 0.02; // m — banda de desvanecimiento del borde: el agua se apaga donde el terreno llega a la
 //                      superficie. Pequeño = orilla nítida. Mata el z-fighting de la línea de agua.
 const RADIAL_FEATHER = 10; // m — suavizado del backstop radial (ver abajo)
 
-const FRESNEL_STR = 0.35; // reflejo de cielo al rasante (el «brillo de agua»); gateado de día
-const SKY_TINT = 0xbcd4e6; // color del cielo que refleja el agua al rasante (azul pálido)
+const FRESNEL_STR = 0.35; // reflejo de cielo al rasante (el «brillo de agua»)
+const SKY_TINT = 0xbcd4e6; // color del cielo DIURNO que refleja el agua al rasante (azul pálido)
+// El agua de noche quedaba MATE/muerta porque el reflejo estaba 100 % gateado de día. Ahora de noche refleja un
+// cielo LUNAR (azul frío) con fuerza NIGHT_SHEEN → la superficie capta el cielo nocturno y respira (pedido de Carlos).
+const NIGHT_SKY_TINT = 0x46567e; // reflejo del cielo NOCTURNO al rasante (azul lunar)
+const NIGHT_SHEEN = 0.7; //        fuerza del reflejo nocturno relativa al diurno (0 = agua muerta y plana de noche)
 
 // Sombreado por FACETA (look low-poly): cada cara capta la luz según su inclinación. Es lo que HACE VISIBLE el
 // oleaje en un material unlit (sin esto la superficie parece quieta aunque las olas la muevan). Rango sombra→luz.
@@ -136,19 +146,29 @@ const FACET_MIN = 0.72;
 const FACET_MAX = 1.16;
 // Nivel día/noche: el agua es UNLIT, así que se OSCURECE a mano de noche para no «brillar» sobre la escena
 // oscura (pedido de Carlos). NIGHT_LEVEL = brillo mínimo nocturno (tenue pero visible por la luna).
-const NIGHT_LEVEL = 0.17;
+const NIGHT_LEVEL = 0.22;
 // ── Grado NOCTURNO del COLOR del agua. El ×dayLevel de arriba solo bajaba el BRILLO conservando hue+saturación →
 //    un verde-lima (desierto) quedaba «ácido»/neón de noche en vez de leer como charca. De noche DESATURAMOS
 //    (luma sesgada a bastones — el rojo pesa poco, efecto Purkinje) y ENFRIAMOS hacia un azul lunar. De día es
 //    no-op exacto. Respeta D117: el color nace del bioma; el desplazamiento lo aporta la HORA (dato de atmósfera).
-const NIGHT_DESAT = 0.55; // cuánto tira el color de agua hacia gris-luma de noche
+const NIGHT_DESAT = 0.35; // cuánto tira el color de agua hacia gris-luma de noche (bajo = conserva el color del agua)
 const NIGHT_COOL = 0.6; //   cuánto tira el color de agua hacia el azul lunar de noche
+// El agua debe RESPIRAR LA HORA como el terreno (antes: día/noche BINARIO + color de sol FIJO → se veía igual a
+// toda hora). Se alimenta del sol REAL de la atmósfera (dir/color/intensidad + elevación de la luna). Perillas:
+const DAY_RAMP = 2.5; //      qué tan gradual es amanecer/atardecer (bajo = más gradual; el agua se atenúa con el sol bajo)
+const SUN_TINT_STR = 0.35; // cuánto tiñe el COLOR del sol al agua (cálido al atardecer, neutro al mediodía)
+const NIGHT_MOON_MIN = 0.55; // brillo nocturno con la luna en el horizonte, relativo a la luna en cenit → la noche VARÍA con la hora
 
 // Glint del sol por-faceta (destello, no espejo). Solo al RASANTE y solo de DÍA (gateado).
 const GLINT_E0 = 0.95;
 const GLINT_BAND = 0.04;
-const GLINT_INT = 0.55;
-const SPARKLE_INT = 0.1;
+// Carlos marcó unos «parches blancos planos» sobre el agua abierta y pidió quitarlos. Por eliminación (la espuma
+// es 0 en agua honda; refracción/fresnel son gradientes suaves), lo ÚNICO que suma blanco en parches ahí es este
+// GLOW especular — el `sparkle` es un step() de ruido que renderiza como manchas PLANAS que derivan lento (por eso
+// no parecía «brillo del sol»). Apagado (0/0). Para recuperar un destello SUTIL de facetas, subir GLINT_INT a ~0.12
+// (glint por faceta, no el sparkle). El sparkle es el que daba los parches → dejarlo en 0.
+const GLINT_INT = 0;
+const SPARKLE_INT = 0;
 const SPARKLE_CUTOFF = 1.05;
 
 /**
@@ -160,7 +180,7 @@ const SPARKLE_CUTOFF = 1.05;
  */
 export function createWaterMaterial(rWater: number, rClip: number, initColor: THREE.Color): {
   material: MeshBasicNodeMaterial;
-  tick: (sunDir?: THREE.Vector3, sunInt?: number) => void;
+  tick: (sunDir?: THREE.Vector3, sunInt?: number, sunCol?: THREE.Color, moonUp?: number) => void;
   setWaterColor: (c: THREE.Color) => void;
 } {
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
@@ -172,8 +192,9 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const waterColU = uniform(initColor.clone());
   const waterColNode = waterColU as unknown as Vec3Node;
   const sunDirU = uniform(new THREE.Vector3(0, 1, 0));
-  const sunColU = uniform(new THREE.Color('#fff3d8'));
+  const sunColU = uniform(new THREE.Color('#fff3d8')); // COLOR REAL del sol (set por frame desde `atmo`) → tinte de hora
   const sunIntU = uniform(1);
+  const moonUpU = uniform(0); // elevación de la luna (0..1): el brillo nocturno del agua VARÍA con la hora de la noche
 
   // UNLIT: el color final ES el colorNode. transparent → cae en el pase tras los opacos, así
   // `viewportSharedTexture`/`viewportDepthTexture` ya tienen el terreno+rocas pintados. depthWrite=false: el
@@ -220,14 +241,16 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const sunOn = sunEl.mul(sunIntU); // 0 de noche
   // Factor DÍA (1 a pleno día → 0 de noche), rampa rápida cerca del horizonte. Reusado por el nivel día/noche,
   // el grado nocturno del color del agua y la blancura de la espuma → una sola fuente de «qué tan de noche es».
-  const dayF = saturate(sunEl.mul(5)) as unknown as FloatNode;
+  const dayF = saturate(sunEl.mul(DAY_RAMP)) as unknown as FloatNode;
 
   // ── Sombreado por FACETA (look low-poly) → HACE VISIBLE el oleaje en un material unlit: cada cara capta la
   //    luz según su inclinación. La luz principal = sol sesgado hacia arriba (funciona también de noche, tenue). ──
   const keyLight = normalize(sunDirU.add(vec3(0.15, 1.0, 0.1)));
   const facet = mix(float(FACET_MIN), float(FACET_MAX), saturate(dot(nFlat, keyLight)));
-  // ── Nivel DÍA/NOCHE: el agua unlit se oscurece de noche para no brillar sobre la escena oscura (Carlos). ──
-  const dayLevel = mix(float(NIGHT_LEVEL), float(1), dayF);
+  // ── Nivel DÍA/NOCHE CONTINUO (respira la hora): de día full → de noche un piso que VARÍA con la luna (cenit
+  //    brillante → horizonte tenue). Antes era binario (saltaba a full-brillo y no cambiaba en todo el día). ──
+  const nightFloor = float(NIGHT_LEVEL).mul(mix(float(NIGHT_MOON_MIN), float(1), saturate(moonUpU)));
+  const dayLevel = mix(nightFloor, float(1), dayF);
 
   // ── PROFUNDIDAD DEL AGUA EN METROS (ruta viewZ VERIFICADA — evita la normalización [0,1] del «todo blanco»).
   //    viewZ es NEGATIVO hacia adelante; la escena (fondo) está más lejos = más negativa → fragViewZ − sceneViewZ
@@ -276,6 +299,11 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
 
   // ── COLOR por profundidad: cian somero → teal hondo, TEÑIDO por la base BIOMA+ESTACIÓN (D117). ──
   const depthT = saturate(waterMeters.div(DEPTH_MAX)) as unknown as FloatNode;
+  // El gradiente de profundidad se PIERDE con la HORA (Carlos: de noche el aro claro del bajío hacía que el lago
+  // pareciera «otra cosa»). `depthTd` = depthT al MEDIODÍA → 1 (todo hondo = UNIFORME) de noche. Alimenta el COLOR
+  // y la TRANSPARENCIA, así que de noche el lago es un teal hondo parejo, sin banda de bajío. De día: idéntico.
+  const depthDay = smoothstep(float(DEPTH_DAY_LO), float(DEPTH_DAY_HI), sunEl) as unknown as FloatNode;
+  const depthTd = mix(float(1), depthT, depthDay) as unknown as FloatNode;
   // La BASE = bioma + estación/clima (waterColNode, set por frame). El bajío la aclara, el hondo la oscurece
   // → gradiente de profundidad propio de CADA bioma (D117), sin cianes fijos. + realce de SATURACIÓN (aleja de
   // su propio gris) para que el color sea VÍVIDO y distintivo (Carlos: «sin color específico»).
@@ -284,7 +312,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const deepRaw = waterColNode.mul(DEEP_DARK);
   const shallow = mix(vec3(dot(shallowRaw, lumaW)), shallowRaw, float(SAT_BOOST));
   const deep = mix(vec3(dot(deepRaw, lumaW)), deepRaw, float(SAT_BOOST));
-  const waterCol = mix(shallow, deep, depthT);
+  const waterCol = mix(shallow, deep, depthTd);
   // GRADO NOCTURNO (issue: verde «ácido» de noche): desatura hacia su luma (bastones/Purkinje: rojo bajo) y enfría
   // hacia un azul lunar. De día (dayF=1 → nightAmt=0) es no-op. El brillo lo baja aparte ×dayLevel (no se duplica).
   const nightAmt = oneMinus(dayF) as unknown as FloatNode;
@@ -296,12 +324,17 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
 
   // Cuerpo TRANSLÚCIDO por MUESTREO (no por alpha): mezcla la escena refractada con el color de agua según la
   // profundidad (orilla casi transparente → hondo casi opaco). El fondo oscuro de noche oscurece el agua solo.
-  const tintAmt = mix(float(TINT_MIN), float(TINT_MAX), depthT);
+  const tintAmt = mix(float(TINT_MIN), float(TINT_MAX), depthTd);
   const body = mix(sceneBehind, waterColDN, tintAmt);
 
-  // Fresnel de cielo al rasante (el «brillo de agua»); gateado de día.
-  const fres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5)).mul(FRESNEL_STR).mul(sunOn);
-  const withSky = mix(body, color(SKY_TINT), fres);
+  // Fresnel de cielo al rasante (el «brillo de agua» = superficie REFLECTANTE). Antes iba 100 % gateado de día
+  // (×sunOn) → de noche el agua quedaba MATE y muerta (Carlos: «se ve horrible»). Ahora refleja un cielo DÍA/NOCHE:
+  // de día el azul pálido; de noche un azul LUNAR más tenue (NIGHT_SHEEN) → la superficie capta el cielo y respira.
+  const skyTintDN = mix(color(NIGHT_SKY_TINT), color(SKY_TINT), dayF);
+  const fres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5))
+    .mul(FRESNEL_STR)
+    .mul(mix(float(NIGHT_SHEEN), float(1), dayF));
+  const withSky = mix(body, skyTintDN, fres);
 
   // ── FOAM DE INTERSECCIÓN CELULAR. Estructura PROBADA (la que le gustó a Carlos): banda de orilla `shoreProx`
   //    por profundidad (1 pegada al terreno → 0 en agua honda ⇒ CERO espuma en el centro), MORDIDA por ruido.
@@ -352,19 +385,27 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const sparkle = step(float(SPARKLE_CUTOFF), s1.add(s2));
   const glow = glint.mul(GLINT_INT).add(sparkle.mul(SPARKLE_INT)).mul(sunOn);
 
-  // Composición final: (cuerpo+cielo → espuma) × sombreado por FACETA × nivel día/noche + glint.
+  // TINTE del SOL (respira la hora): el agua se calienta con el COLOR REAL del sol cuando está sobre el horizonte
+  // (cálido al atardecer, neutro al mediodía), y vuelve a neutro de noche. sunUp = 1 con el sol arriba (incluye el
+  // atardecer, aunque el sol esté bajo) → 0 de noche. Es lo que ataba el agua a la HORA como el terreno.
+  const sunUp = smoothstep(float(0), float(0.12), sunEl);
+  const sunTint = mix(vec3(1, 1, 1), sunColU, sunUp.mul(SUN_TINT_STR));
+
+  // Composición final: (cuerpo+cielo → espuma) × sombreado por FACETA × nivel día/noche × tinte del sol + glint.
   //  · `facet` hace VISIBLE el oleaje (facetas que captan luz) — el material es unlit.
-  //  · `dayLevel` OSCURECE de noche (el agua ya no «brilla» sobre la escena oscura).
+  //  · `dayLevel` (continuo) atenúa con el sol bajo y de noche; `sunTint` da el color de la hora.
   //  · `saturate` mantiene el agua ESTILIZADA (LDR) → sin reventón HDR que ACES vira a morado bajo el agua.
-  const surf = mix(withSky, foamCol, foam).mul(facet).mul(dayLevel);
+  const surf = mix(withSky, foamCol, foam).mul(facet).mul(dayLevel).mul(sunTint);
   mat.colorNode = saturate(surf.add(sunColU.mul(glow))); // glint ya gateado por sunOn (0 de noche)
   mat.opacityNode = clip;
 
   return {
     material: mat,
-    tick: (sunDir, sunInt) => {
+    tick: (sunDir, sunInt, sunCol, moonUp) => {
       if (sunDir) sunDirU.value.copy(sunDir);
       if (sunInt !== undefined) sunIntU.value = sunInt;
+      if (sunCol) sunColU.value.copy(sunCol);
+      if (moonUp !== undefined) moonUpU.value = moonUp;
     },
     setWaterColor: (c) => {
       waterColU.value.copy(c);

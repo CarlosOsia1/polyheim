@@ -38,8 +38,10 @@ import { getNetClient } from '../net/useNet';
 
 const SUN_DIST = 70;
 const MOON_DIST = 70;
-/** Medio-lado del frustum ortográfico de la sombra del sol (m); debe coincidir con shadow-camera-left/right. */
-const SHADOW_ORTHO = 24;
+/** Medio-lado del frustum ortográfico de la sombra del sol (m); debe coincidir con shadow-camera-left/right. Se
+ *  amplió de 24 a 64 m (D-sombras) para que el scatter cercano (árboles/rocas) proyecte sombra alrededor del
+ *  jugador, no solo el claro — por debajo de FADE_START (120 m) para no meter el dither del fade en la sombra. */
+const SHADOW_ORTHO = 64;
 /** Tamaño del shadow map (px); debe coincidir con shadow-mapSize. Para el snapping a téxel. */
 const SHADOW_MAP_SIZE = 2048;
 /** Un téxel de sombra en metros de mundo: snapear el centro a esta rejilla mata el "hervor" del borde. */
@@ -273,10 +275,10 @@ export default function Atmosphere() {
         shadow-bias={-0.0004}
         shadow-camera-near={0.5}
         shadow-camera-far={200}
-        shadow-camera-left={-24}
-        shadow-camera-right={24}
-        shadow-camera-top={24}
-        shadow-camera-bottom={-24}
+        shadow-camera-left={-SHADOW_ORTHO}
+        shadow-camera-right={SHADOW_ORTHO}
+        shadow-camera-top={SHADOW_ORTHO}
+        shadow-camera-bottom={-SHADOW_ORTHO}
       />
       <directionalLight ref={moon} />
     </>

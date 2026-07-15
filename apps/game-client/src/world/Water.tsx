@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { waterLevelAt, waterBaseAt, LAKES, SHORE_AMP, type LakeDesc } from '@polyheim/terrain';
 import { useWorldSeed } from '../net/useNet';
 import { composeSeasonTint, tintBySeason } from './seasonScene';
-import { worldClock } from './worldClockRuntime';
+import { atmo } from './atmosphereRuntime';
 import { createWaterMaterial } from './waterMaterial';
 import { SPECIES } from './chunks/scatterSpecies';
 
@@ -136,6 +136,7 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
   const waterBase = useRef(new THREE.Color()).current;
   const outColor = useRef(new THREE.Color()).current;
   const sunDirVec = useRef(new THREE.Vector3()).current;
+  const sunColVec = useRef(new THREE.Color()).current;
 
   // `mesh`, `tick` y `setWaterColor` salen del MISMO `useMemo` → SIEMPRE consistentes: el material renderizado
   // ES el que `tick`/`setWaterColor` actualizan. (Antes se seteaban `tickRef`/`setColorRef` como efecto dentro
@@ -161,11 +162,14 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
   }, [worldSeed, lake, waterBase, outColor]);
 
   useFrame(() => {
-    // La ANIMACIÓN (olas/espuma/glint) la mueve el nodo `time` del renderer DENTRO del material — no depende de
-    // este useFrame. Aquí solo se refrescan el SOL (glint/Fresnel día-noche) y el COLOR de estación.
-    const angle = (worldClock.tod - 0.25) * Math.PI * 2; // sol del reloj del mundo, en el vec reusable (sin alloc)
-    sunDirVec.set(Math.cos(angle), Math.sin(angle), 0.35).normalize();
-    body.tick(sunDirVec, Math.max(0, Math.min(1, sunDirVec.y)));
+    // La ANIMACIÓN (olas/espuma) la mueve el nodo `time` del renderer DENTRO del material — no depende de este
+    // useFrame. Aquí se refresca el SOL REAL de la atmósfera (el MISMO que ilumina el mundo) → el agua respira la
+    // HORA como el terreno (color/intensidad del sol + elevación de la luna), en vez de un día/noche binario.
+    const p = atmo.current;
+    sunDirVec.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]);
+    sunColVec.setRGB(p.sunColor[0], p.sunColor[1], p.sunColor[2], THREE.SRGBColorSpace);
+    const moonUp = Math.max(0, p.moonDir[1]); // elevación de la luna → varía el brillo del agua por la noche
+    body.tick(sunDirVec, p.sunIntensity, sunColVec, moonUp);
     composeSeasonTint(waterBase, 'water', outColor);
     body.setWaterColor(outColor);
   });

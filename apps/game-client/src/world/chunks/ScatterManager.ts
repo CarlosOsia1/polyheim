@@ -146,7 +146,12 @@ export class ScatterManager {
 
     const mesh = new THREE.InstancedMesh(geo, mat, CAPACITY);
     mesh.count = 0;
-    mesh.castShadow = false; // cientos de instancias: la sombra sería ruido y coste
+    // Sombras del scatter CERCANO (pedido de Carlos): las instancias dentro del frustum de sombra del sol
+    // (±SHADOW_ORTHO m alrededor del jugador, ver Atmosphere) proyectan sombra → el mundo deja de verse plano lejos
+    // del claro. El frustum se mantiene POR DEBAJO de FADE_START (120 m) para que solo caigan árboles OPACOS: sin el
+    // dither del fade lejano no hay «ruido» de sombra (la razón por la que estaba apagado). Coste: el pase de sombra
+    // dibuja las instancias cargadas, pero es INSTANCIADO (pocos draw calls); vigilar fps sobre bosque denso.
+    mesh.castShadow = true;
     mesh.frustumCulled = false; // el fade lo gestiona el shader; evita parpadeo por bounding
     this.group.add(mesh);
 
