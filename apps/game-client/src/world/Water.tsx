@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { waterLevelAt, waterBaseAt, LAKES, SHORE_AMP, type LakeDesc } from '@polyheim/terrain';
+import { waterLevelAt, waterBaseLinearAt, LAKES, SHORE_AMP, type LakeDesc } from '@polyheim/terrain';
+import { SEASON_STRENGTH } from '@polyheim/atmosphere';
 import { useWorldSeed } from '../net/useNet';
-import { composeSeasonTint, tintBySeason } from './seasonScene';
+import { tintBySeason, currentSeasonTints } from './seasonScene';
 import { atmo } from './atmosphereRuntime';
 import { createWaterMaterial } from './waterMaterial';
 import { SPECIES } from './chunks/scatterSpecies';
@@ -22,18 +23,25 @@ import { SPECIES } from './chunks/scatterSpecies';
 
 /** Rejilla REGULAR (solo position + index) sobre el disco del lago (radio `rWater`), con margen para la orilla
  *  orgánica. `flatShading` deriva la normal por cara en el shader → look faceteado con las olas. */
-function buildLakeGrid(rWater: number): THREE.BufferGeometry {
+function buildLakeGrid(rWater: number, seed: number, cx: number, cz: number): THREE.BufferGeometry {
   const R = rWater + SHORE_AMP + 4; // cubre la orilla orgánica (rWater ± warp) con margen
   const cell = 1.3; // m — ~5 vértices por longitud de ola corta → las olas se resuelven (∼4k tris, 1 draw call)
   const cols = Math.ceil((2 * R) / cell);
   const verts = cols + 1;
   const position = new Float32Array(verts * verts * 3);
+  // ⭐ Color de agua del BIOMA por vértice (LINEAR, MEZCLADO por posición → degradado natural, sin cortes; ríos
+  // que cruzan biomas, P4). Estático (el bioma no cambia); la ESTACIÓN la aplica el shader por-fragmento. Coord
+  // de MUNDO del vértice = centro del lago + posición local (la malla se posa en `lake.cx/cz`).
+  const aWaterBase = new Float32Array(verts * verts * 3);
   for (let j = 0; j < verts; j++) {
     for (let i = 0; i < verts; i++) {
       const vi = j * verts + i;
-      position[vi * 3] = -R + i * cell;
+      const lx = -R + i * cell;
+      const lz = -R + j * cell;
+      position[vi * 3] = lx;
       position[vi * 3 + 1] = 0;
-      position[vi * 3 + 2] = -R + j * cell;
+      position[vi * 3 + 2] = lz;
+      waterBaseLinearAt(seed, cx + lx, cz + lz, aWaterBase, vi * 3);
     }
   }
   const idx: number[] = [];
@@ -48,6 +56,7 @@ function buildLakeGrid(rWater: number): THREE.BufferGeometry {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('aWaterBase', new THREE.BufferAttribute(aWaterBase, 3)); // color de bioma por vértice (LINEAR)
   geo.setIndex(idx);
   return geo;
 }
@@ -133,35 +142,28 @@ function LakeRocks({ lake, seed }: { lake: LakeDesc; seed: number }) {
 function WaterBody({ lake }: { lake: LakeDesc }) {
   const worldSeed = useWorldSeed(); // REACTIVO: re-hornea al llegar el WELCOME con la semilla real (D-worldSeed)
   // Reusables (sin alloc/frame).
-  const waterBase = useRef(new THREE.Color()).current;
-  const outColor = useRef(new THREE.Color()).current;
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
   const moonDirVec = useRef(new THREE.Vector3()).current;
   const moonColVec = useRef(new THREE.Color()).current;
+  const seasonTintVec = useRef(new THREE.Color()).current; // tinte 'water' de la estación (LINEAR) por frame
 
-  // `mesh`, `tick` y `setWaterColor` salen del MISMO `useMemo` → SIEMPRE consistentes: el material renderizado
-  // ES el que `tick`/`setWaterColor` actualizan. (Antes se seteaban `tickRef`/`setColorRef` como efecto dentro
-  // del useMemo; bajo StrictMode el useMemo se invoca 2× y las closures podían apuntar a un material que NO se
-  // renderiza → uniforms actualizados en el material equivocado = AGUA CONGELADA y COLOR pegado al inicial.)
+  // `mesh`, `tick` y `setSeason` salen del MISMO `useMemo` → SIEMPRE consistentes: el material renderizado ES el
+  // que se actualiza. (Antes se seteaban refs como efecto dentro del useMemo; bajo StrictMode el useMemo se invoca
+  // 2× y las closures podían apuntar a un material que NO se renderiza → agua congelada / color pegado.)
   const body = useMemo(() => {
     const seed = worldSeed;
-    // Color BASE del agua por BIOMA de ESTE lago (family-only, D117) + tinte de estación ACTUAL → el material
-    // nace con el color CORRECTO (no un placeholder), aunque el update por-frame fallara.
-    waterBase.set(waterBaseAt(seed, lake.cx, lake.cz));
-    composeSeasonTint(waterBase, 'water', outColor);
-
     const center = waterLevelAt(seed, lake.cx, lake.cz);
     const level = center ? center.level : 0;
-
-    const geo = buildLakeGrid(lake.rWater);
-    // rWater amortigua el oleaje hacia la orilla · rRim = backstop radial anti-agua-flotante · outColor = color inicial.
-    const { material, tick, setWaterColor } = createWaterMaterial(lake.rWater, lake.rRim, outColor);
+    // Malla con color de agua del BIOMA POR VÉRTICE (mezclado por posición → degradado natural, sin cortes). El
+    // color nace correcto desde el frame 1 (el atributo es estático); la estación la aplica el shader.
+    const geo = buildLakeGrid(lake.rWater, seed, lake.cx, lake.cz);
+    const { material, tick, setSeason } = createWaterMaterial(lake.rWater, lake.rRim);
     const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(lake.cx, level, lake.cz);
     mesh.renderOrder = 1; // transparente: tras el terreno opaco
-    return { mesh, tick, setWaterColor };
-  }, [worldSeed, lake, waterBase, outColor]);
+    return { mesh, tick, setSeason };
+  }, [worldSeed, lake]);
 
   useFrame(() => {
     // La ANIMACIÓN (olas/espuma) la mueve el nodo `time` del renderer DENTRO del material — no depende de este
@@ -174,8 +176,12 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
     moonDirVec.set(p.moonDir[0], p.moonDir[1], p.moonDir[2]);
     moonColVec.setRGB(p.moonColor[0], p.moonColor[1], p.moonColor[2], THREE.SRGBColorSpace);
     body.tick(sunDirVec, p.sunIntensity, sunColVec, moonDirVec, moonColVec, p.moonIntensity);
-    composeSeasonTint(waterBase, 'water', outColor);
-    body.setWaterColor(outColor);
+    // Estación 'water' → el shader la mezcla por-fragmento sobre el color de bioma por-vértice (D117). LINEAR:
+    // `setRGB(SRGB)` deja el color en el espacio de trabajo lineal (igual que `composeSeasonTint`), que es lo que
+    // consume el nodo. La MEZCLA por bioma la trae el atributo; la estación solo la desplaza globalmente.
+    const t = currentSeasonTints().water;
+    seasonTintVec.setRGB(t[0], t[1], t[2], THREE.SRGBColorSpace);
+    body.setSeason(seasonTintVec, SEASON_STRENGTH.water);
   });
 
   useEffect(

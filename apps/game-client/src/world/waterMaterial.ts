@@ -7,7 +7,6 @@ import {
   float,
   vec2,
   vec3,
-  color,
   mix,
   max,
   saturate,
@@ -39,6 +38,7 @@ import {
   depth,
   linearDepth,
   time,
+  attribute,
 } from 'three/tsl';
 import type { FloatNode, Vec3Node } from './scatter/nodeTypes';
 
@@ -134,15 +134,11 @@ const EDGE_M = 0.02; // m — banda de desvanecimiento del borde: el agua se apa
 //                      superficie. Pequeño = orilla nítida. Mata el z-fighting de la línea de agua.
 const RADIAL_FEATHER = 10; // m — suavizado del backstop radial (ver abajo)
 
-const FRESNEL_STR = 0.35; // reflejo de cielo al rasante (el «brillo de agua»)
-const SKY_TINT = 0xbcd4e6; // color del cielo DIURNO que refleja el agua al rasante (azul pálido)
-// El agua de noche quedaba MATE/muerta porque el reflejo estaba 100 % gateado de día. Ahora de noche refleja un
-// cielo LUNAR (azul frío) con fuerza NIGHT_SHEEN → la superficie capta el cielo nocturno y respira (pedido de Carlos).
+const FRESNEL_STR = 0.35; // «sheen» al rasante: cuánto se ACLARA el borde del agua hacia su color de bajío (no cielo)
 /** CÁMARA SUBMARINA (P3): oscurecimiento del TECHO visto desde dentro. Con nuestra cámara la lámina es 100 %
  *  REFLEXIÓN INTERNA TOTAL (ver `belowCol`): un ESPEJO oscuro del agua honda, NO una ventana al cielo. Perilla:
  *  cuánto «grita» la superficie desde abajo (↑ más clara/presente · ↓ más oscura). */
 const TIR_DARK = 0.75;
-const NIGHT_SKY_TINT = 0x46567e; // reflejo del cielo NOCTURNO al rasante (azul lunar)
 const NIGHT_SHEEN = 0.7; //        fuerza del reflejo nocturno relativa al diurno (0 = agua muerta y plana de noche)
 
 // Sombreado por FACETA (look low-poly): cada cara capta la luz según su inclinación. Es lo que HACE VISIBLE el
@@ -199,7 +195,7 @@ const SPARKLE_CUTOFF = 1.05;
  *   del grid (zona de fundido al terreno natural, fuera de la cuenca contenida). NO define la orilla (eso lo
  *   hace el depth); solo acota el disco muy por fuera de la orilla real. Pasar `lake.rRim`.
  */
-export function createWaterMaterial(rWater: number, rClip: number, initColor: THREE.Color): {
+export function createWaterMaterial(rWater: number, rClip: number): {
   material: MeshBasicNodeMaterial;
   tick: (
     sunDir?: THREE.Vector3,
@@ -209,7 +205,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
     moonCol?: THREE.Color,
     moonInt?: number,
   ) => void;
-  setWaterColor: (c: THREE.Color) => void;
+  setSeason: (tintLinear: THREE.Color, strength: number) => void;
 } {
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
   // mi useFrame) → las olas/espuma/glint se mueven SIEMPRE, inmune a cualquier problema del update de uniforms.
@@ -217,8 +213,18 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const rClipU = uniform(rClip);
   // Color base INICIALIZADO con el color real del bioma+estación del lago (no un placeholder): así el color es
   // correcto desde el frame 1 aunque el update por-frame fallara. `setWaterColor` lo refina con la estación.
-  const waterColU = uniform(initColor.clone());
-  const waterColNode = waterColU as unknown as Vec3Node;
+  // ⭐ COLOR DE AGUA POR VÉRTICE (S6): la BASE sale de un ATRIBUTO por-vértice (`aWaterBase`, LINEAR), que
+  // `Water.tsx` hornea con `waterBaseLinearAt` en la posición de MUNDO de cada vértice → el color MEZCLA por bioma
+  // y DEGRADA a lo largo de la lámina (natural, sin cortes; clave para ríos que cruzan biomas, P4). La ESTACIÓN
+  // la aplica el shader por-fragmento: `mix(base, tinte, fuerza)` = el mismo `composeSeasonTint`, pero interpolado.
+  const aWaterBase = attribute('aWaterBase', 'vec3') as unknown as Vec3Node;
+  const seasonTintU = uniform(new THREE.Color('#ffffff')); // tinte de estación 'water' (LINEAR), set por frame
+  const seasonStrU = uniform(0); //                          fuerza SEASON_STRENGTH.water (0 = sin estación)
+  const waterColNode = mix(
+    aWaterBase,
+    seasonTintU as unknown as Vec3Node,
+    seasonStrU as unknown as FloatNode,
+  ) as unknown as Vec3Node;
   const sunDirU = uniform(new THREE.Vector3(0, 1, 0));
   const sunColU = uniform(new THREE.Color('#fff3d8')); // COLOR REAL del sol (set por frame desde `atmo`) → tinte de hora
   const sunIntU = uniform(1);
@@ -331,8 +337,9 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
         if (sunDir) sunDirU.value.copy(sunDir);
         if (sunInt !== undefined) sunIntU.value = sunInt;
       },
-      setWaterColor: (c) => {
-        waterColU.value.copy(c);
+      setSeason: (tintLinear, strength) => {
+        seasonTintU.value.copy(tintLinear);
+        seasonStrU.value = strength;
       },
     };
   }
@@ -376,17 +383,18 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   const tintAmt = mix(float(TINT_MIN), float(TINT_MAX), depthTd);
   const body = mix(sceneBehind, waterColDN, tintAmt);
 
-  // Fresnel de cielo al rasante (el «brillo de agua» = superficie REFLECTANTE). Antes iba 100 % gateado de día
-  // (×sunOn) → de noche el agua quedaba MATE y muerta (Carlos: «se ve horrible»). Ahora refleja un cielo DÍA/NOCHE:
-  // de día el azul pálido; de noche un azul LUNAR más tenue (NIGHT_SHEEN) → la superficie capta el cielo y respira.
-  // Usa la normal de SOMBREADO (nShade, exagerada): así CADA triángulo refleja distinta cantidad de cielo → unos
-  // salen más claros y otros más teal = LA variación de color de los triángulos del look low-poly (con la normal
-  // real y el estanque calmo, el fresnel era uniforme y el agua se veía lisa).
-  const skyTintDN = mix(color(NIGHT_SKY_TINT), color(SKY_TINT), sunUp);
-  const fres = pow(oneMinus(saturate(dot(nShade, viewDir))), float(5))
+  // «Sheen» al rasante (el brillo del agua) = el borde se ACLARA. ⭐ FIX BUG 2 (D117 + Carlos S6: el agua NO
+  // refleja el cielo — el cielo tiene su propia coloración, independiente). El color del sheen es de BIOMA+
+  // ESTACIÓN: la versión CLARA del agua (`shallow`), NO un azul de cielo. Así a rasante el agua se aclara en SU
+  // tono de bioma en vez de virar a azul-cielo. Antes: literal 0xbcd4e6 (hardcodeado, violaba D117) e INFLADO por
+  // `nShade` (normal ×6) → a rasante dominaba el azul pálido. Ahora el Fresnel usa la normal REAL (`nFlat`); la
+  // variación de color por triángulo la sigue dando `facet` (que usa nShade). Patrón «far scattering color» de
+  // Nimue (Rare): separar el color del agua del color del cielo para control artístico por bioma.
+  const sheenCol = shallow;
+  const fres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5))
     .mul(FRESNEL_STR)
     .mul(mix(float(NIGHT_SHEEN), float(1), sunUp));
-  const withSky = mix(body, skyTintDN, fres);
+  const withSheen = mix(body, sheenCol, fres);
 
   // ── FOAM DE INTERSECCIÓN CELULAR. Estructura PROBADA (la que le gustó a Carlos): banda de orilla `shoreProx`
   //    por profundidad (1 pegada al terreno → 0 en agua honda ⇒ CERO espuma en el centro), MORDIDA por ruido.
@@ -454,7 +462,7 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
   //  · `facet` hace VISIBLE el oleaje (facetas que captan luz) — el material es unlit.
   //  · `dayLevel` (continuo) atenúa con el sol bajo y de noche; `sunTint` da el color de la hora.
   //  · `saturate` mantiene el agua ESTILIZADA (LDR) → sin reventón HDR que ACES vira a morado bajo el agua.
-  const surf = mix(withSky, foamCol, foam).mul(facet).mul(dayLevel).mul(sunTint);
+  const surf = mix(withSheen, foamCol, foam).mul(facet).mul(dayLevel).mul(sunTint);
   // + destello del SOL (día, gateado por sunOn) y de la LUNA (noche, gateado por moonOn) → el lago SIEMPRE refleja
   // el astro que esté arriba, con el color real de ese astro (cálido el sol, frío la luna).
   const aboveCol = saturate(surf.add(sunColU.mul(glow)).add(moonColU.mul(glowMoon)));
@@ -488,8 +496,9 @@ export function createWaterMaterial(rWater: number, rClip: number, initColor: TH
       if (moonCol) moonColU.value.copy(moonCol);
       if (moonInt !== undefined) moonIntU.value = moonInt;
     },
-    setWaterColor: (c) => {
-      waterColU.value.copy(c);
+    setSeason: (tintLinear, strength) => {
+      seasonTintU.value.copy(tintLinear);
+      seasonStrU.value = strength;
     },
   };
 }

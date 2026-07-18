@@ -23,4 +23,5 @@ export * from './biome/cells';
 export * from './biome/relief';
 export * from './biome/sky';
 export * from './biome/soil';
+export * from './biome/waterColor';
 export * from './biome/scatter';
