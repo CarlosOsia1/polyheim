@@ -7,6 +7,7 @@ import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { uniform, positionLocal, range, vec3, sin, cos, float, mod } from 'three/tsl';
 import { precipKind, smoothstep } from '@polyheim/atmosphere';
 import { world } from './atmosphereRuntime';
+import { underwater } from './underwater';
 import { prefersReducedMotion } from './motionPrefs';
 import { SNOW, FX_BOX } from './weatherConfig';
 
@@ -76,8 +77,8 @@ export default function Precipitation() {
 
   useFrame((_, delta) => {
     const kind = precipKind(world.weather);
-    if (kind !== 'snow') {
-      mesh.visible = false;
+    if (kind !== 'snow' || underwater.submerged) {
+      mesh.visible = false; // bajo el agua NO se ve la nieve (ni lluvia/arena/niebla) — pedido de Carlos
       return;
     }
     mesh.visible = true;

@@ -7,6 +7,7 @@ import { LineBasicNodeMaterial } from 'three/webgpu';
 import { uniform, attribute, vec3, vec2, sin, cos, float } from 'three/tsl';
 import { precipKind, mulberry32, smoothstep } from '@polyheim/atmosphere';
 import { world, atmo } from './atmosphereRuntime';
+import { underwater } from './underwater';
 import { prefersReducedMotion } from './motionPrefs';
 import { RAIN, SAND, FX_BOX } from './weatherConfig';
 
@@ -101,8 +102,8 @@ export default function RainStreaks() {
 
   useFrame((_, delta) => {
     const kind = precipKind(world.weather);
-    if (kind !== 'rain' && kind !== 'sand') {
-      lines.visible = false;
+    if ((kind !== 'rain' && kind !== 'sand') || underwater.submerged) {
+      lines.visible = false; // bajo el agua NO se ve la lluvia/arena (ni nieve/niebla) — pedido de Carlos
       return;
     }
     lines.visible = true;

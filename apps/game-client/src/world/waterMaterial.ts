@@ -99,6 +99,9 @@ const SAT_BOOST = 1.2; //     realce de SATURACIÓN modesto (los WATER_BASES dis
 const DEPTH_MAX = 3.5; // m — a esta profundidad el color llega a «hondo»
 const TINT_MIN = 0.15; // opacidad del tinte de agua en la orilla (casi transparente → se ve el fondo)
 const TINT_MAX = 0.9; //  opacidad del tinte de agua en lo hondo (casi opaco al color de agua)
+// Opacidad GLOBAL de la superficie: <1 → toda la lámina es más TRANSPARENTE (se ve más el fondo refractado a
+// través). 0.9 = «10% menos opaca» (pedido de Carlos, S6). Escala el tinte de agua, no toca la orilla ni la espuma.
+const SURFACE_OPACITY = 0.99;
 
 // ── Refracción ──
 const REFRACT_STR = 0.03; // desplazamiento en UV de pantalla por la normal de ola (0.02–0.05)
@@ -240,9 +243,11 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   const mat = new MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
-    // DoubleSide (P3, cámara submarina): sumergido HAY que ver la lámina sobre la cabeza — sin ella no parece
-    // que estés dentro del agua, solo una pantalla teñida. ⚠️ NO basta con activar DoubleSide: la receta de
-    // arriba se ROMPE desde abajo (ver `belowCol`), así que la cara de atrás tiene su propio shading.
+    // FrontSide (S6): el TECHO submarino lo dibuja el POST (AtmosphereFX, autoridad global analítica). La cara
+    // trasera del mesh (`belowCol`) ya NO es el techo — al contrario, TAPABA el mundo de afuera y estorbaba el
+    // techo TRASLÚCIDO (que deja ver ~10% de afuera, pedido de Carlos). Con FrontSide, desde abajo el mesh no
+    // dibuja nada y el post ve la escena real sobre el agua. (`belowCol` queda vestigial; `frontFacing` siempre
+    // es true → el select da aboveCol.)
     side: THREE.DoubleSide,
   });
 
@@ -380,7 +385,7 @@ export function createWaterMaterial(rWater: number, rClip: number): {
 
   // Cuerpo TRANSLÚCIDO por MUESTREO (no por alpha): mezcla la escena refractada con el color de agua según la
   // profundidad (orilla casi transparente → hondo casi opaco). El fondo oscuro de noche oscurece el agua solo.
-  const tintAmt = mix(float(TINT_MIN), float(TINT_MAX), depthTd);
+  const tintAmt = mix(float(TINT_MIN), float(TINT_MAX), depthTd).mul(SURFACE_OPACITY); // ×0.9 = 10% más transparente
   const body = mix(sceneBehind, waterColDN, tintAmt);
 
   // «Sheen» al rasante (el brillo del agua) = el borde se ACLARA. ⭐ FIX BUG 2 (D117 + Carlos S6: el agua NO

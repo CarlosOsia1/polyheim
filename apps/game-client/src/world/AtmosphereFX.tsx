@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PostProcessing } from 'three/webgpu';
-import { pass, mix, uv, smoothstep, float, uniform, vec2, vec3, vec4, screenUV, normalize, dot, min, max, saturate, exp } from 'three/tsl';
+import { pass, mix, uv, smoothstep, float, uniform, vec2, vec3, vec4, screenUV, normalize, dot, min, max, saturate, pow, exp, mx_noise_float } from 'three/tsl';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { waterLevelAt, waterBaseLinearAt } from '@polyheim/terrain';
 import { composeSeasonTint } from './seasonScene';
 import { atmo } from './atmosphereRuntime';
 import { useWorldSeed } from '../net/useNet';
 import { swimDebug } from './swimDebug';
+import { underwater } from './underwater';
 import type { FloatNode, Vec3Node } from './scatter/nodeTypes';
 
 /**
@@ -57,14 +58,21 @@ import type { FloatNode, Vec3Node } from './scatter/nodeTypes';
  *  volteado. Es el chequeo que atrapa el bug silencioso de signos (el que pasa typecheck y falla solo en runtime). */
 const DEBUG_UW_MASK = false;
 
+/** DEBUG del shimmer (S6): true → pinta el ruido del shimmer en gris sobre el techo. Debe verse un patrón de ondas
+ *  que SE MUEVE (confirma que `uwTimeU` corre) y se QUEDA pegado al agua al girar la cámara (confirma la
+ *  reconstrucción cámara→mundo). Si sale ESTÁTICO → el reloj no corre; si sale UNIFORME/basura → reconstrucción mal. */
+const DEBUG_UW_SHIMMER = false;
+
 /** Extinción de referencia (m⁻¹) del VIEW-path: el DIAL de VISIBILIDAD (cuánto VES), NO de color (rebuild S6,
  *  truco Subnautica: σ_view baja y separada; el COLOR/oscurecimiento lo pone el gradiente vertical, no σ).
  *  d_half = ln2/σ_azul: 0.12→σ_azul≈0.05→~14 m (fondo del lago de 22 m visible) · 0.36→~2 m (sopa = el bug). */
 const UW_SIGMA_REF = 0.12;
 /** Piso de extinción: ningún canal es perfectamente transparente (si no, el agua clara no teñiría nada). */
 const UW_SIGMA_MIN = 0.04;
-/** Piso día/noche de la murk: sin esto el lago BRILLARÍA de noche (la murk es luz dispersada, no pintura). */
-const UW_NIGHT_FLOOR = 0.22;
+/** Piso día/noche de la murk: la murk es luz DISPERSADA → de noche casi no hay (sin sol que disperse). BAJO a
+ *  propósito (S6, pedido de Carlos: «de noche no debe brillar, o muy poco»): 0.06 = un resplandor mínimo (algo
+ *  de luna), no el 0.22 que hacía glow nocturno. El fondo aún se ve un poco por el piso de transmitancia. */
+const UW_NIGHT_FLOOR = 0.06;
 /** Velocidad de la rampa del cruce (1/s). Alto = conmutación casi seca (opción 1), sin pop de 1 frame. */
 const UW_LAMBDA = 16;
 /** HISTÉRESIS del cruce (m) ≈ la amplitud Gerstner real (Σamp·WAVE_SCALE = 0.11 m). El chequeo usa el nivel EN
@@ -83,6 +91,26 @@ const UW_SHALLOW_LIFT = 1.35; // la murk SOMERA aclara el color del lago (por ah
 const UW_DEEP_DARK = 0.4; //     la murk HONDA lo oscurece (pero con HUE, nunca negro)
 /** Escala (m) del gradiente vertical: profundidad a la que la murk llega a «honda». ~ profundidad de los lagos. */
 const UW_GRAD_DEPTH = 4.5;
+/** TECHO LUMINOSO (Fase 2): la superficie desde abajo es lo MÁS brillante (por ahí entra la luz). Brillo que sube
+ *  hacia la VERTICAL (glow art-directed por `upY` — NO la ventana de Snell física, inalcanzable con nuestra
+ *  cámara). Color = agua del bioma ACLARADA (nunca el cielo, D117). */
+const UW_CEIL_LIFT = 1.8; //  cuánto se aclara el color de agua para el techo (brillo de la luz que entra)
+const UW_SNELL_LO = 0.15; //  upY bajo el que el techo es como la murk somera
+const UW_SNELL_HI = 0.7; //   upY sobre el que el techo llega a pleno brillo (mirando hacia la vertical)
+/** Opacidad MÁX del medio submarino: <1 → el agua nunca es 100% opaca = levemente TRANSPARENTE (se ve un pelín
+ *  la escena cruda a través). 0.95 = «5% transparente» (pedido de Carlos, S6). */
+const UW_MAX_OPACITY = 0.95;
+/** TECHO TRASLÚCIDO (S6, pedido de Carlos): cuánto del mundo de AFUERA (luz/cielo) se ve a través de la superficie
+ *  al mirar hacia arriba → agua traslúcida vista desde abajo, no un techo sólido. 0.1 = 10%. (Es TRANSMISIÓN, no
+ *  color de cielo: se ve a través, sutil; se desvanece con la profundidad por la niebla del techo.) */
+const UW_CEIL_SEETHROUGH = 0.1;
+/** CÁUSTICAS del techo (Fase 2b): PARCHES BRILLANTES de luz en la superficie vista desde abajo (el sol refractado
+ *  por la lámina ondulada), world-locked y fluyendo — como la referencia de Carlos. Dos capas de ruido que fluyen,
+ *  multiplicadas y AGUDIZADAS (pow) → dapples nítidos, no un ruido suave. Aditivas encima de la niebla. */
+const UW_SHIMMER = 0.9; //       fuerza de las cáusticas (0 = techo liso)
+const UW_SHIMMER_SCALE = 0.35; // celdas/m del patrón (frecuencia espacial de los dapples)
+const UW_SHIMMER_SPEED = 0.4; //  deriva (scroll) — los parches FLUYEN visiblemente
+const UW_CAUSTIC_SHARP = 2.2; //  agudeza (pow): ↑ dapples más chicos y definidos · ↓ manchas suaves
 
 export default function AtmosphereFX() {
   const gl = useThree((s) => s.gl);
@@ -97,6 +125,14 @@ export default function AtmosphereFX() {
   // S6). Mismo color de agua del LAGO (bioma+estación, D117); la superficie es lo más claro del encuadre.
   const uwMurkU = useMemo(() => uniform(new THREE.Color('#3fb0d0')), []); //    in-scatter SOMERO (claro)
   const uwMurkDeepU = useMemo(() => uniform(new THREE.Color('#123842')), []); // in-scatter HONDO (oscuro, con hue)
+  const uwCeilLightU = useMemo(() => uniform(new THREE.Color('#8fd8e8')), []); // techo luminoso = agua del bioma aclarada
+  // Base de cámara→MUNDO (vectores columna de la orientación de cámara) + posición → reconstruye la XZ de mundo
+  // del fragmento SIN matrices (solo ops vec3, seguro). Para el shimmer del techo (y luego cáusticas del lecho).
+  const uwCamRightU = useMemo(() => uniform(new THREE.Vector3(1, 0, 0)), []);
+  const uwCamUpU = useMemo(() => uniform(new THREE.Vector3(0, 1, 0)), []);
+  const uwCamBackU = useMemo(() => uniform(new THREE.Vector3(0, 0, 1)), []); // +z de cámara en mundo (mira hacia −z)
+  const uwCamWSU = useMemo(() => uniform(new THREE.Vector3()), []); //          posición de cámara en mundo
+  const uwTimeU = useMemo(() => uniform(0), []); //                            reloj = delta ACUMULADO (jamás elapsedTime)
   const uwHU = useMemo(() => uniform(0), []); //                          altura de la lámina SOBRE la cámara (m)
   const upViewU = useMemo(() => uniform(new THREE.Vector3(0, 1, 0)), []); // UP del mundo, en espacio de VISTA
   const projU = useMemo(() => uniform(new THREE.Vector2(1, 1)), []); //   (tanHalfFov·aspect, tanHalfFov)
@@ -107,6 +143,8 @@ export default function AtmosphereFX() {
   const waterOut = useRef(new THREE.Color()).current;
   const wcol = useRef(new Float32Array(3)).current; // salida LINEAR de waterBaseLinearAt (mezcla por bioma)
   const qInv = useRef(new THREE.Quaternion()).current;
+  const m4 = useRef(new THREE.Matrix4()).current; //  rotación de cámara (para extraer sus columnas)
+  const uwTime = useRef(0); //                        acumulador de delta (reloj del shimmer/cáusticas)
 
   const post = useMemo(() => {
     const pp = new PostProcessing(gl as unknown as ConstructorParameters<typeof PostProcessing>[0]);
@@ -158,11 +196,36 @@ export default function AtmosphereFX() {
     const heightFrac = saturate(depthBelow.div(float(UW_GRAD_DEPTH))) as unknown as FloatNode;
     const murk = mix(uwMurkU as unknown as Vec3Node, uwMurkDeepU as unknown as Vec3Node, heightFrac);
 
-    // ── EL TECHO (up-rays) = la murk SOMERA CLARA (⭐ rebuild S6): mirar arriba es lo más LUMINOSO del encuadre
-    //    (por ahí entra la luz), NO un espejo oscuro (el «verde plano»). Tampoco el cielo (D117: el agua no refleja
-    //    el cielo). El POST es la autoridad global del techo (infinito, sin borde de disco). Rayos abajo/horizontal:
-    //    fondo = escena. (Fase 2 le sumará el disco de Snell + shimmer para venderlo más.)
-    const background = ceilHitFirst.select(uwMurkU as unknown as Vec3Node, composed as unknown as Vec3Node);
+    // ── TECHO LUMINOSO (⭐ Fase 2, S6): mirar arriba es lo más LUMINOSO del encuadre (por ahí entra la luz), NO
+    //    un espejo oscuro (el «verde plano»). El brillo SUBE hacia la vertical (`snell` por upY) — glow art-directed,
+    //    NO la ventana de Snell física (inalcanzable con nuestra cámara). Color = agua del bioma ACLARADA
+    //    (uwCeilLightU), NUNCA el cielo (D117). El POST es la autoridad global del techo (infinito, sin borde de
+    //    disco). Rayos abajo/horizontal: fondo = escena. (Falta: shimmer de ondas + god rays + cáusticas.)
+    const snell = smoothstep(float(UW_SNELL_LO), float(UW_SNELL_HI), upY) as unknown as FloatNode;
+    // SHIMMER world-locked: reconstruyo la XZ de MUNDO donde el rayo cruza la lámina (dirWorld = base cámara·dirV;
+    // hit = camWS + dirWorld·dCeil) y muestreo un ruido animado → ondas de luz que titilan en la superficie. Si al
+    // mover/girar la cámara el shimmer «nada» con la pantalla en vez de quedarse en el agua, la reconstrucción está
+    // mal (gate observable). Animado con uwTimeU (delta acumulado, jamás elapsedTime — gotcha D120).
+    const dirWorld = uwCamRightU
+      .mul(dirV.x)
+      .add(uwCamUpU.mul(dirV.y))
+      .add(uwCamBackU.mul(dirV.z)) as unknown as Vec3Node;
+    const ceilHitWS = uwCamWSU.add((dirWorld as unknown as Vec3Node).mul(dCeil)) as unknown as Vec3Node;
+    // CÁUSTICAS: dos capas de ruido que FLUYEN en sentidos distintos (world-locked: la base `xz·scale` queda pegada
+    // al agua al girar; el `drift` las hace fluir), multiplicadas y AGUDIZADAS (pow) → PARCHES BRILLANTES nítidos
+    // (el sol refractado por la superficie ondulada), no un ruido suave. Animado con uwTimeU (delta acumulado, D120).
+    const drift = uwTimeU.mul(UW_SHIMMER_SPEED) as unknown as FloatNode;
+    const cbase = ceilHitWS.xz.mul(UW_SHIMMER_SCALE);
+    const n1 = mx_noise_float(vec3(cbase.add(vec2(drift, drift.mul(0.5))), float(0))).mul(0.5).add(0.5);
+    const n2 = mx_noise_float(vec3(cbase.mul(1.7).sub(vec2(drift.mul(0.7), drift)), float(4.2))).mul(0.5).add(0.5);
+    const shim = saturate(pow(n1.mul(n2).mul(2.6), float(UW_CAUSTIC_SHARP))) as unknown as FloatNode;
+    // Techo = brillo por `snell` (el SHIMMER se suma aparte, ADITIVO encima de la niebla — ver abajo).
+    const ceilCol = mix(uwMurkU as unknown as Vec3Node, uwCeilLightU as unknown as Vec3Node, snell);
+    // TECHO TRASLÚCIDO: deja ver ~10% del mundo de AFUERA (`composed` = la escena real sobre el agua, ahora que el
+    // mesh es FrontSide y no la tapa) → agua traslúcida desde abajo. La niebla del techo (T abajo) lo desvanece
+    // con la profundidad, así que solo se «asoma» cerca de la superficie.
+    const ceilSeeThrough = mix(ceilCol, composed as unknown as Vec3Node, float(UW_CEIL_SEETHROUGH));
+    const background = ceilHitFirst.select(ceilSeeThrough, composed as unknown as Vec3Node);
 
     // ── Beer-Lambert POR CANAL (σ_view BAJA = visibilidad) con PISO de transmitancia (UW_T_FLOOR) → el fondo NUNCA
     //    se disuelve del todo. El color/oscurecimiento lo pone el GRADIENTE (arriba), no σ → se VE el fondo, no sopa.
@@ -171,10 +234,25 @@ export default function AtmosphereFX() {
     const sigmaD = uwSigmaU.negate().mul(d) as unknown as FloatNode; // vec3 en runtime
     const T = max(exp(sigmaD), float(UW_T_FLOOR)) as unknown as FloatNode; // vec3 en runtime: transmitancia (con piso)
     const fogged = mix(murk, background, T); // ≡ fondo·T + murk·(1−T)
-    const under = mix(composed as unknown as Vec3Node, fogged, uwAmtU as unknown as FloatNode);
-    pp.outputNode = fxaa(vec4(under, float(1)));
+    // 5% TRANSPARENTE (pedido de Carlos): el medio nunca es 100% opaco → se ve un pelín la escena cruda a través.
+    const under = mix(composed as unknown as Vec3Node, fogged, (uwAmtU as unknown as FloatNode).mul(UW_MAX_OPACITY));
+
+    if (DEBUG_UW_SHIMMER) {
+      // Diagnóstico crudo: el ruido del shimmer en gris sobre el techo (negro fuera). Debe MOVERSE y quedarse
+      // pegado al agua al girar. Atrapa el bug silencioso (reloj congelado / reconstrucción volteada).
+      pp.outputNode = vec4(vec3(shim.mul(ceilHitFirst.select(float(1), float(0)))), float(1));
+      return pp;
+    }
+
+    // ── SHIMMER ADITIVO (⭐ ondas de luz del techo): va ENCIMA de la niebla (antes iba DENTRO del `background`, y
+    //    `T` lo atenuaba → se lavaba salvo mirando recto arriba; POR ESO no se veía). Gate: es techo (ceilHitFirst),
+    //    sumergido (uwAmtU), y suave por upY (más fuerte hacia la vertical). Color = techo luminoso del bioma
+    //    (nunca cielo). Animado por uwTimeU. Es el MISMO patrón aditivo que usarán los god rays y las cáusticas.
+    const shimGate = ceilHitFirst.select(saturate(upY), float(0)).mul(uwAmtU as unknown as FloatNode) as unknown as FloatNode;
+    const shimAdd = (uwCeilLightU as unknown as Vec3Node).mul(shim.mul(UW_SHIMMER).mul(shimGate));
+    pp.outputNode = fxaa(vec4((under as unknown as Vec3Node).add(shimAdd), float(1)));
     return pp;
-  }, [gl, scene, camera, uwAmtU, uwSigmaU, uwMurkU, uwMurkDeepU, uwHU, upViewU, projU]);
+  }, [gl, scene, camera, uwAmtU, uwSigmaU, uwMurkU, uwMurkDeepU, uwCeilLightU, uwCamRightU, uwCamUpU, uwCamBackU, uwCamWSU, uwTimeU, uwHU, upViewU, projU]);
 
   useFrame((_, delta) => {
     // ¿La CÁMARA está bajo la lámina? Misma fuente única determinista que la sim (`waterLevelAt`). Con HISTÉRESIS:
@@ -188,6 +266,9 @@ export default function AtmosphereFX() {
     swimDebug.camY = camera.position.y;
     swimDebug.camWaterY = w !== null ? w.level : NaN;
     swimDebug.submerged = submerged;
+    underwater.submerged = submerged; // los efectos aéreos (lluvia/nieve/arena) se ocultan sumergido
+
+
 
     if (w !== null) {
       // ⭐ FIX FLIP VERDE/AZUL (rebuild S6): color MEZCLADO POR POSICIÓN. Antes se picaba el bioma GANADOR bajo la
@@ -210,6 +291,7 @@ export default function AtmosphereFX() {
       const dayF = Math.max(UW_NIGHT_FLOOR, Math.max(0, atmo.current.sunDir[1]));
       uwMurkU.value.copy(waterOut).multiplyScalar(dayF * UW_SHALLOW_LIFT);
       uwMurkDeepU.value.copy(waterOut).multiplyScalar(dayF * UW_DEEP_DARK);
+      uwCeilLightU.value.copy(waterOut).multiplyScalar(dayF * UW_CEIL_LIFT); // techo: agua del bioma ACLARADA (la luz)
       uwHU.value = Math.max(0, w.level - camera.position.y);
     }
 
@@ -217,6 +299,15 @@ export default function AtmosphereFX() {
     // y su `camera.lookAt()` ya fijó el quaternion antes de este useFrame (priority 1).
     qInv.copy(camera.quaternion).invert();
     upViewU.value.set(0, 1, 0).applyQuaternion(qInv);
+    // Base cámara→MUNDO (columnas de la rotación de cámara, ya fijada por Player en priority 0) + posición, para
+    // reconstruir la XZ de mundo del shimmer/cáusticas. `setFromMatrixColumn`: col 0=right, 1=up, 2=+z (back).
+    m4.makeRotationFromQuaternion(camera.quaternion);
+    uwCamRightU.value.setFromMatrixColumn(m4, 0);
+    uwCamUpU.value.setFromMatrixColumn(m4, 1);
+    uwCamBackU.value.setFromMatrixColumn(m4, 2);
+    uwCamWSU.value.copy(camera.position);
+    uwTime.current += delta; // reloj del shimmer (delta acumulado — el clock del renderer se congela, D120)
+    uwTimeU.value = uwTime.current;
     // ⚠️ Recalcular cada frame: el ZOOM cambia `camera.fov` → cachearlo desalinearía el efecto al hacer zoom.
     const cam = camera as THREE.PerspectiveCamera;
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5));
