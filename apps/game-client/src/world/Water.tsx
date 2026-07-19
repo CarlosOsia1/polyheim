@@ -158,11 +158,18 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
     // Malla con color de agua del BIOMA POR VÉRTICE (mezclado por posición → degradado natural, sin cortes). El
     // color nace correcto desde el frame 1 (el atributo es estático); la estación la aplica el shader.
     const geo = buildLakeGrid(lake.rWater, seed, lake.cx, lake.cz);
-    const { material, tick, setSeason } = createWaterMaterial(lake.rWater, lake.rRim);
+    const { material, tick, setSeason, reflector } = createWaterMaterial(lake.rWater, lake.rRim);
     const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(lake.cx, level, lake.cz);
     mesh.renderOrder = 1; // transparente: tras el terreno opaco
-    return { mesh, tick, setSeason };
+    mesh.userData.isWaterSurface = true; // ⭐ TODA superficie de agua se OCULTA del reflejo planar (evita el feedback
+    //   del framebuffer que trababa al ver 2 lagos). El reflector solo excluye su propio mesh; esto excluye los demás.
+    // ⭐ REFLEXIÓN PLANAR: el `.target` del reflector define el PLANO ESPEJO (su +Z local = normal). La malla está
+    // en XZ sin rotar (normal +Y); rotar el target −90° en X pone su +Z → +Y mundo. Como HIJO del mesh, hereda la
+    // posición al nivel del lago → plano espejo en y=level. Patrón oficial `plane.add(reflector.target)`.
+    reflector.target.rotation.x = -Math.PI / 2;
+    mesh.add(reflector.target);
+    return { mesh, tick, setSeason, reflector };
   }, [worldSeed, lake]);
 
   useFrame(() => {
@@ -188,6 +195,7 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
     () => () => {
       body.mesh.geometry.dispose();
       (body.mesh.material as THREE.Material).dispose();
+      body.reflector.dispose(); // libera los render targets del reflector
     },
     [body],
   );

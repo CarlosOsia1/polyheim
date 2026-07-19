@@ -39,6 +39,7 @@ import {
   linearDepth,
   time,
   attribute,
+  reflector,
 } from 'three/tsl';
 import type { FloatNode, Vec3Node } from './scatter/nodeTypes';
 
@@ -138,6 +139,14 @@ const EDGE_M = 0.02; // m — banda de desvanecimiento del borde: el agua se apa
 const RADIAL_FEATHER = 10; // m — suavizado del backstop radial (ver abajo)
 
 const FRESNEL_STR = 0.35; // «sheen» al rasante: cuánto se ACLARA el borde del agua hacia su color de bajío (no cielo)
+// ⭐ REFLEXIÓN PLANAR ACOTADA (S6): la superficie refleja el ENTORNO real (terreno/rocas/árboles) — reflexión de
+// verdad (nodo `reflector`, matemática de espejo correcta). ACOTADA para NO trabar: (1) media-res BAJA; (2) OCULTA
+// el cielo/sol/estrellas del render de reflexión (mata el overdraw del sol que trababa + cumple «el agua no refleja
+// el cielo», D117). Ponderada por Fresnel: al rasante refleja el terreno, ~0 desde arriba (se ve el fondo).
+const REFLECT_STRENGTH = 0.9; //   cuánto pesa el reflejo al rasante (0 = sin reflejo · 1 = espejo pleno al rasante)
+const REFLECT_DISTORT = 0.03; //   cuánto ondula el reflejo con la normal de ola (≈ REFRACT_STR)
+const REFLECT_BIOME_TINT = 0.3; // cuánto TIÑE el reflejo hacia el color del agua del bioma (0 = espejo puro · 1 = teñido)
+const REFLECT_RES = 0.75; //       resolución del render de reflexión (× drawingBuffer) — nítido (0.4 se veía pixelado)
 /** CÁMARA SUBMARINA (P3): oscurecimiento del TECHO visto desde dentro. Con nuestra cámara la lámina es 100 %
  *  REFLEXIÓN INTERNA TOTAL (ver `belowCol`): un ESPEJO oscuro del agua honda, NO una ventana al cielo. Perilla:
  *  cuánto «grita» la superficie desde abajo (↑ más clara/presente · ↓ más oscura). */
@@ -209,6 +218,7 @@ export function createWaterMaterial(rWater: number, rClip: number): {
     moonInt?: number,
   ) => void;
   setSeason: (tintLinear: THREE.Color, strength: number) => void;
+  reflector: ReturnType<typeof reflector>; // Water.tsx ancla su `.target` al nivel del lago y lo dispose
 } {
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
   // mi useFrame) → las olas/espuma/glint se mueven SIEMPRE, inmune a cualquier problema del update de uniforms.
@@ -236,6 +246,38 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   const moonDirU = uniform(new THREE.Vector3(0, 1, 0));
   const moonColU = uniform(new THREE.Color('#cfd8ff'));
   const moonIntU = uniform(0);
+
+  // ⭐ REFLEXIÓN PLANAR (S6): nodo `reflector` — renderiza la escena desde una cámara ESPEJO al plano del agua a un
+  // render target y lo muestrea. Se auto-actualiza en el ciclo de nodos → coexiste con el post de AtmosphereFX sin
+  // tocarlo. `bounces:false` = 1 render/frame. Su `.target` (el plano espejo) lo ancla `Water.tsx` al nivel del lago.
+  const refl = reflector({ resolutionScale: REFLECT_RES, bounces: false, generateMipmaps: false, samples: 0 });
+  // ⭐⭐ FIX DEL FREEZE (raíz CONFIRMADA con el código de three@0.184.0): el reflector solo excluye SU PROPIO mesh
+  // (`ReflectorNode.js:544/578`), NO los otros lagos. Así, el reflejo del lago A dibujaba la SUPERFICIE del lago B
+  // adentro; y esa superficie muestrea el framebuffer en vivo (`viewportSharedTexture`/`viewportDepthTexture`) para
+  // su refracción → leer el framebuffer MIENTRAS el RT del reflejo está activo = FEEDBACK HAZARD en WebGPU = se
+  // traba. Solo con 2 lagos a la vista (con 1, su propio mesh ya estaba excluido → nunca había agua en su reflejo).
+  // Solución (lo que pidió Carlos): OCULTAR TODA superficie de agua durante el render del reflejo. Monkey-patch del
+  // `updateBefore`: barato (2 meshes), reasignado ANTES del build → el sistema de updates llama esta versión.
+  // (Los god rays / niebla submarina son nodos del POST, no de la escena → nunca entran al reflejo: nada que hacer.)
+  {
+    const base = refl.reflector as unknown as {
+      updateBefore: (frame: { scene: THREE.Scene }) => unknown;
+    };
+    const orig = base.updateBefore.bind(base);
+    const hidden: THREE.Object3D[] = [];
+    base.updateBefore = (frame) => {
+      hidden.length = 0;
+      frame.scene.traverse((o) => {
+        if (o.userData.isWaterSurface === true && o.visible) {
+          o.visible = false;
+          hidden.push(o);
+        }
+      });
+      const r = orig(frame);
+      for (const o of hidden) o.visible = true;
+      return r;
+    };
+  }
 
   // UNLIT: el color final ES el colorNode. transparent → cae en el pase tras los opacos, así
   // `viewportSharedTexture`/`viewportDepthTexture` ya tienen el terreno+rocas pintados. depthWrite=false: el
@@ -346,6 +388,7 @@ export function createWaterMaterial(rWater: number, rClip: number): {
         seasonTintU.value.copy(tintLinear);
         seasonStrU.value = strength;
       },
+      reflector: refl,
     };
   }
 
@@ -388,18 +431,19 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   const tintAmt = mix(float(TINT_MIN), float(TINT_MAX), depthTd).mul(SURFACE_OPACITY); // ×0.9 = 10% más transparente
   const body = mix(sceneBehind, waterColDN, tintAmt);
 
-  // «Sheen» al rasante (el brillo del agua) = el borde se ACLARA. ⭐ FIX BUG 2 (D117 + Carlos S6: el agua NO
-  // refleja el cielo — el cielo tiene su propia coloración, independiente). El color del sheen es de BIOMA+
-  // ESTACIÓN: la versión CLARA del agua (`shallow`), NO un azul de cielo. Así a rasante el agua se aclara en SU
-  // tono de bioma en vez de virar a azul-cielo. Antes: literal 0xbcd4e6 (hardcodeado, violaba D117) e INFLADO por
-  // `nShade` (normal ×6) → a rasante dominaba el azul pálido. Ahora el Fresnel usa la normal REAL (`nFlat`); la
-  // variación de color por triángulo la sigue dando `facet` (que usa nShade). Patrón «far scattering color» de
-  // Nimue (Rare): separar el color del agua del color del cielo para control artístico por bioma.
-  const sheenCol = shallow;
-  const fres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5))
-    .mul(FRESNEL_STR)
+  // ── ⭐ REFLEXIÓN PLANAR ACOTADA DEL ENTORNO (S6): la superficie refleja el TERRENO real (rocas, árboles, colinas)
+  //    — `refl.rgb` = escena renderizada desde la cámara ESPEJO: terreno/rocas/árboles + cielo, pero SIN agua (toda
+  //    superficie de agua se oculta arriba → evita el feedback que trababa). Cielo incluido: decisión pendiente. El
+  //    UV se distorsiona
+  //    con la normal de ola (rizado), atenuado por profundidad. Ponderada por Fresnel: al RASANTE domina el reflejo
+  //    del terreno; casi VERTICAL (desde arriba) Fresnel→0 y domina `body` (se ve el fondo). Tinte hacia el bioma.
+  refl.uvNode = refl.uvNode!.add(nFlat.xz.mul(REFLECT_DISTORT).mul(saturate(waterMeters.mul(0.6))));
+  const reflCol = refl.rgb as unknown as Vec3Node;
+  const reflTinted = mix(reflCol, reflCol.mul(shallow) as unknown as Vec3Node, float(REFLECT_BIOME_TINT));
+  const reflFres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5))
+    .mul(REFLECT_STRENGTH)
     .mul(mix(float(NIGHT_SHEEN), float(1), sunUp));
-  const withSheen = mix(body, sheenCol, fres);
+  const withSheen = mix(body, reflTinted, reflFres);
 
   // ── FOAM DE INTERSECCIÓN CELULAR. Estructura PROBADA (la que le gustó a Carlos): banda de orilla `shoreProx`
   //    por profundidad (1 pegada al terreno → 0 en agua honda ⇒ CERO espuma en el centro), MORDIDA por ruido.
@@ -505,5 +549,6 @@ export function createWaterMaterial(rWater: number, rClip: number): {
       seasonTintU.value.copy(tintLinear);
       seasonStrU.value = strength;
     },
+    reflector: refl,
   };
 }
