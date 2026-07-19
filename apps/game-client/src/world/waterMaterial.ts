@@ -97,12 +97,21 @@ const WAVE_SHORE = 0.35;
 const SHALLOW_LIFT = 1.55; // el bajío ACLARA la base del bioma (agua somera, clara y viva)
 const DEEP_DARK = 0.5; //     el hondo OSCURECE la base del bioma (agua profunda)
 const SAT_BOOST = 1.2; //     realce de SATURACIÓN modesto (los WATER_BASES distintos hacen la variación; esto solo aviva)
-const DEPTH_MAX = 3.5; // m — a esta profundidad el color llega a «hondo»
+const DEPTH_MAX = 3.5; // m — a esta profundidad el COLOR llega a «hondo»
+// ⭐ Rampa de OPACIDAD DESACOPLADA del color (S6): la opacidad llega a «hondo» MUCHO antes que el color. Así el
+// cuerpo sumergido se VELA cerca de la superficie (el avatar pálido flota a ~1.25 m → antes se veía a través, como
+// NO sumergido, mientras las rocas oscuras/hondas sí velaban). La orilla (waterMeters→0) sigue clara; color intacto.
+const OPACITY_DEPTH_MAX = 1.5; // m — ↓ vela más agresivo lo poco profundo (avatar) · ↑ más transparente
 const TINT_MIN = 0.15; // opacidad del tinte de agua en la orilla (casi transparente → se ve el fondo)
 const TINT_MAX = 0.9; //  opacidad del tinte de agua en lo hondo (casi opaco al color de agua)
 // Opacidad GLOBAL de la superficie: <1 → toda la lámina es más TRANSPARENTE (se ve más el fondo refractado a
 // través). 0.9 = «10% menos opaca» (pedido de Carlos, S6). Escala el tinte de agua, no toca la orilla ni la espuma.
 const SURFACE_OPACITY = 0.99;
+// ⭐ VELADO POR ÁNGULO (inmersión, S6): la opacidad depende del CAMINO ÓPTICO, no solo de la profundidad vertical.
+// En ángulo/rasante la vista cruza MÁS agua → vela más la escena sumergida (el cuerpo del jugador se ve DENTRO del
+// agua, no a través). Vertical (desde arriba) sin cambio → el bajío sigue claro. Beer-Lambert simplificado: ∝ 1/cos.
+const GRAZE_VEIL = 0.7; //  0 = sin velado por ángulo · 1 = velado pleno por camino óptico
+const GRAZE_FLOOR = 0.2; // piso del cos (evita opacidad infinita exacta al rasante); ↓ = vela más agresivo al rasante
 
 // ── Refracción ──
 const REFRACT_STR = 0.03; // desplazamiento en UV de pantalla por la normal de ola (0.02–0.05)
@@ -408,6 +417,10 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   // y la TRANSPARENCIA, así que de noche el lago es un teal hondo parejo, sin banda de bajío. De día: idéntico.
   const depthDay = smoothstep(float(DEPTH_DAY_LO), float(DEPTH_DAY_HI), sunEl) as unknown as FloatNode;
   const depthTd = mix(float(1), depthT, depthDay) as unknown as FloatNode;
+  // Rampa de OPACIDAD (separada de la del color): sube más rápido con la profundidad (OPACITY_DEPTH_MAX < DEPTH_MAX)
+  // → el cuerpo sumergido se vela ANTES (avatar cerca de la superficie se ve DENTRO del agua); la orilla sigue clara.
+  const opacityDepthT = saturate(waterMeters.div(OPACITY_DEPTH_MAX)) as unknown as FloatNode;
+  const opacityDepthTd = mix(float(1), opacityDepthT, depthDay) as unknown as FloatNode;
   // La BASE = bioma + estación/clima (waterColNode, set por frame). El bajío la aclara, el hondo la oscurece
   // → gradiente de profundidad propio de CADA bioma (D117), sin cianes fijos. + realce de SATURACIÓN (aleja de
   // su propio gris) para que el color sea VÍVIDO y distintivo (Carlos: «sin color específico»).
@@ -428,7 +441,11 @@ export function createWaterMaterial(rWater: number, rClip: number): {
 
   // Cuerpo TRANSLÚCIDO por MUESTREO (no por alpha): mezcla la escena refractada con el color de agua según la
   // profundidad (orilla casi transparente → hondo casi opaco). El fondo oscuro de noche oscurece el agua solo.
-  const tintAmt = mix(float(TINT_MIN), float(TINT_MAX), depthTd).mul(SURFACE_OPACITY); // ×0.9 = 10% más transparente
+  // ⭐ + VELADO POR ÁNGULO: en ángulo/rasante la vista cruza más agua (∝ 1/cos) → más opaca → el cuerpo sumergido
+  // se ve DENTRO del agua, no a través. Vertical (viewCos→1) → pathMul=1, sin cambio: el bajío desde arriba sigue claro.
+  const viewCos = saturate(dot(nFlat, viewDir)); // 1 = vista vertical (desde arriba) · →0 = rasante
+  const pathMul = mix(float(1), float(1).div(viewCos.max(float(GRAZE_FLOOR))), float(GRAZE_VEIL));
+  const tintAmt = saturate(mix(float(TINT_MIN), float(TINT_MAX), opacityDepthTd).mul(SURFACE_OPACITY).mul(pathMul));
   const body = mix(sceneBehind, waterColDN, tintAmt);
 
   // ── ⭐ REFLEXIÓN PLANAR ACOTADA DEL ENTORNO (S6): la superficie refleja el TERRENO real (rocas, árboles, colinas)
