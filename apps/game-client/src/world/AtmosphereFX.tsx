@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PostProcessing } from 'three/webgpu';
-import { pass, mix, uv, smoothstep, float, uniform, vec2, vec3, vec4, screenUV, normalize, dot, min, max, saturate, pow, exp, mx_noise_float } from 'three/tsl';
+import { pass, mix, uv, smoothstep, float, uniform, vec2, vec3, vec4, screenUV, normalize, dot, min, max, saturate, pow, exp, dFdx, dFdy, mx_noise_float } from 'three/tsl';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { waterLevelAt, waterBaseLinearAt } from '@polyheim/terrain';
 import { composeSeasonTint } from './seasonScene';
@@ -108,6 +108,18 @@ const UW_MAX_OPACITY = 0.95;
  *  al mirar hacia arriba → agua traslúcida vista desde abajo, no un techo sólido. 0.1 = 10%. (Es TRANSMISIÓN, no
  *  color de cielo: se ve a través, sutil; se desvanece con la profundidad por la niebla del techo.) */
 const UW_CEIL_SEETHROUGH = 0.1;
+/** ── WATERLINE SPLIT PER-PIXEL (S7, investigación D114: Crest/UE/HDRP/bgolus/Subnautica CONVERGEN aquí). El medio
+ *  submarino se decide POR PÍXEL, NO por un escalar global de cámara (que era el "muro/lavado" del medio: teñía
+ *  toda la pantalla por igual — el bug conceptual descrito en :29-31). La LÍNEA DE AGUA emerge del test `depthBelow>0`
+ *  y se inclina sola con el cabeceo. RECTA (plano en REPOSO, no el Gerstner del shader: D116 prohíbe replicarlo en
+ *  CPU) + menisco que vende la transición. Local a ESTE lago (ray-desde-el-ojo, no `worldPos.y<nivelGlobal` de los
+ *  océanos, que teñiría colinas lejanas más bajas que el lago). */
+const UW_ENGAGE_MARGIN = 0.6; // m SOBRE la superficie donde el post EMPIEZA a engancharse (tolera crestas + encuadre semisumergido). Más arriba de esto = post OFF → look CENITAL intacto.
+const UW_FILL_DEPTH = 0.45; //   m BAJO la superficie a la que el medio llena TODA la pantalla (análogo al forceFullShader de Crest) → look SUMERGIDO pleno intacto.
+const UW_SPLIT_BAND = 0.06; //   m — banda suave del split per-pixel (AA de la línea de agua contra la escena).
+const UW_MENISCUS_PX = 2.5; //   grosor del menisco en ~píxeles (vía derivadas de pantalla → constante a cualquier distancia/ángulo).
+const UW_MENISCUS_STR = 0.5; //  fuerza del menisco (0 = sin línea; la perilla del "qué tan marcada" es la línea de agua).
+const UW_MENISCUS_BRIGHT = 1.35; // cuánto se ACLARA el color de agua del bioma para la línea (D117: nace del bioma, no hardcodeado).
 /** CÁUSTICAS del techo (Fase 2b): PARCHES BRILLANTES de luz en la superficie vista desde abajo (el sol refractado
  *  por la lámina ondulada), world-locked y fluyendo — como la referencia de Carlos. Dos capas de ruido que fluyen,
  *  multiplicadas y AGUDIZADAS (pow) → dapples nítidos, no un ruido suave. Aditivas encima de la niebla. */
@@ -136,7 +148,6 @@ export default function AtmosphereFX() {
   const worldSeed = useWorldSeed(); // REACTIVO: la semilla real llega en el WELCOME (D121)
 
   // Uniforms del efecto submarino (se crean UNA vez; se animan por frame).
-  const uwAmtU = useMemo(() => uniform(0), []); //                        0 fuera del agua → 1 sumergido
   const uwSigmaU = useMemo(() => uniform(new THREE.Vector3(0.3, 0.16, 0.12)), []); // extinción RGB (m⁻¹), del bioma
   // Murk SOMERA (superficie, aclarada) y HONDA (fondo, oscura): las DOS puntas del gradiente vertical (rebuild
   // S6). Mismo color de agua del LAGO (bioma+estación, D117); la superficie es lo más claro del encuadre.
@@ -153,11 +164,12 @@ export default function AtmosphereFX() {
   const uwSunWSU = useMemo(() => uniform(new THREE.Vector3(0, 1, 0)), []); //   dirección del SOL en MUNDO (god rays volumétricos)
   const uwSunVisU = useMemo(() => uniform(0), []); //                          sol visible/día (0 detrás/bajo horizonte)
   const uwLightU = useMemo(() => uniform(1), []); //                           luz submarina = dayF: atenúa TODO el submarino con el sol
-  const uwHU = useMemo(() => uniform(0), []); //                          altura de la lámina SOBRE la cámara (m)
+  const uwHU = useMemo(() => uniform(0), []); //                          altura de la lámina SOBRE la cámara (m), CLAMPEADA ≥0 (techo/god-rays)
+  const uwHSignedU = useMemo(() => uniform(-1000), []); //                 altura FIRMADA de la lámina sobre la cámara (m): + bajo el agua, − sobre. Base del split per-pixel (S7).
   const upViewU = useMemo(() => uniform(new THREE.Vector3(0, 1, 0)), []); // UP del mundo, en espacio de VISTA
   const projU = useMemo(() => uniform(new THREE.Vector2(1, 1)), []); //   (tanHalfFov·aspect, tanHalfFov)
 
-  const uwAmt = useRef(0); //   valor suavizado de la rampa
+  const uwHSmooth = useRef(-1000); // altura firmada suavizada (evita pop de 1 frame al cruzar rápido)
   const submergedRef = useRef(false); // estado con histéresis (memoria: por eso es un ref)
   const waterBase = useRef(new THREE.Color()).current; // reusables: cero asignaciones por frame (§7)
   const waterOut = useRef(new THREE.Color()).current;
@@ -212,9 +224,26 @@ export default function AtmosphereFX() {
     //    (clara) en la superficie a la HONDA (oscura) en el fondo. `depthBelow` = metros de agua SOBRE el fragmento
     //    = (nivel−camY) − (altura del fragmento sobre la cámara) = uwHU − dScene·upY. Sale de lo que YA tengo (uwHU,
     //    dScene, upY) — cero uniforms de posición. Normalizado por la profundidad del lago → 0 superficie, 1 fondo.
-    const depthBelow = uwHU.sub(dScene.mul(upY)) as unknown as FloatNode;
+    // ⚠️ FIRMADA (uwHSignedU, no la clampeada uwHU): con la cámara SOBRE la superficie (el encuadre medio-sumergido)
+    //    depthBelow debe poder ser NEGATIVO para ubicar la línea de agua; la clampeada (≥0) borraba justo esa info.
+    const depthBelow = uwHSignedU.sub(dScene.mul(upY)) as unknown as FloatNode; // profundidad FIRMADA del punto de escena bajo la superficie (m)
     const heightFrac = saturate(depthBelow.div(float(UW_GRAD_DEPTH))) as unknown as FloatNode;
     const murk = mix(uwMurkU as unknown as Vec3Node, uwMurkDeepU as unknown as Vec3Node, heightFrac);
+
+    // ── ⭐⭐ FACTOR SUBMARINO PER-PIXEL (S7, EL FIX DEL "MEDIO"): reemplaza el escalar global `uwAmt` en el mix
+    //    `under` (y gatea los aditivos). Tres términos, todos derivados de la altura FIRMADA de la lámina:
+    //    · engage — el post SOLO actúa cerca/bajo la superficie (H > −MARGIN); muy por encima = 0 → el look
+    //      CENITAL (agua vista desde arriba, la que a Carlos le encanta) queda INTACTO (efecto = no-op puro).
+    //    · mEye   — una vez ~FILL_DEPTH bajo el agua, llena TODA la pantalla → el look SUMERGIDO pleno (el que ya
+    //      le gusta) queda IDÉNTICO (mEye=1 ⇒ uwPix=1 en todo píxel, como el escalar global de antes).
+    //    · mScene — EL SPLIT: 1 donde el punto de escena está BAJO el plano de agua, 0 donde está SOBRE. La línea
+    //      (depthBelow=0) se inclina sola con el cabeceo. Es LOCAL a este lago (nace del rayo desde el ojo vs el
+    //      nivel de reposo bajo la cámara), así que NO tiñe colinas lejanas más bajas (a diferencia del test
+    //      `worldPos.y<nivelGlobal` de los océanos de Crest/UE, que con lagos locales daría falsos positivos).
+    const engage = saturate(uwHSignedU.add(float(UW_ENGAGE_MARGIN)).div(float(UW_ENGAGE_MARGIN))) as unknown as FloatNode;
+    const mEye = smoothstep(float(0), float(UW_FILL_DEPTH), uwHSignedU) as unknown as FloatNode;
+    const mScene = smoothstep(float(-UW_SPLIT_BAND), float(UW_SPLIT_BAND), depthBelow) as unknown as FloatNode;
+    const uwPix = engage.mul(max(mScene, mEye)) as unknown as FloatNode;
 
     // ── TECHO LUMINOSO (⭐ Fase 2, S6): mirar arriba es lo más LUMINOSO del encuadre (por ahí entra la luz), NO
     //    un espejo oscuro (el «verde plano»). El brillo SUBE hacia la vertical (`snell` por upY) — glow art-directed,
@@ -260,7 +289,7 @@ export default function AtmosphereFX() {
     const T = max(exp(sigmaD), float(UW_T_FLOOR)) as unknown as FloatNode; // vec3 en runtime: transmitancia (con piso)
     const fogged = mix(murk, background, T); // ≡ fondo·T + murk·(1−T)
     // 5% TRANSPARENTE (pedido de Carlos): el medio nunca es 100% opaco → se ve un pelín la escena cruda a través.
-    const under = mix(composed as unknown as Vec3Node, fogged, (uwAmtU as unknown as FloatNode).mul(UW_MAX_OPACITY));
+    const under = mix(composed as unknown as Vec3Node, fogged, uwPix.mul(UW_MAX_OPACITY));
 
     if (DEBUG_UW_SHIMMER) {
       // Diagnóstico crudo: el ruido del shimmer en gris sobre el techo (negro fuera). Debe MOVERSE y quedarse
@@ -271,9 +300,9 @@ export default function AtmosphereFX() {
 
     // ── SHIMMER ADITIVO (⭐ ondas de luz del techo): va ENCIMA de la niebla (antes iba DENTRO del `background`, y
     //    `T` lo atenuaba → se lavaba salvo mirando recto arriba; POR ESO no se veía). Gate: es techo (ceilHitFirst),
-    //    sumergido (uwAmtU), y suave por upY (más fuerte hacia la vertical). Color = techo luminoso del bioma
+    //    sumergido (uwPix per-pixel, S7), y suave por upY (más fuerte hacia la vertical). Color = techo luminoso del bioma
     //    (nunca cielo). Animado por uwTimeU. Es el MISMO patrón aditivo que usarán los god rays y las cáusticas.
-    const shimGate = ceilHitFirst.select(saturate(upY), float(0)).mul(uwAmtU as unknown as FloatNode) as unknown as FloatNode;
+    const shimGate = ceilHitFirst.select(saturate(upY), float(0)).mul(uwPix) as unknown as FloatNode;
     const shimAdd = (uwCeilLightU as unknown as Vec3Node).mul(shim.mul(UW_SHIMMER).mul(shimGate));
 
     // ── GOD RAYS VOLUMÉTRICOS (⭐ Fase 3 redis. S6, pedido de Carlos): haces PARALELOS a la dir del sol que ENTRAN
@@ -298,12 +327,33 @@ export default function AtmosphereFX() {
       const fade = saturate(float(1).sub(pDepth.div(float(UW_GODRAY_DEPTH)))); // más brillante cerca de la superficie
       shaftAccum = shaftAccum.add(sh.mul(fade)) as unknown as FloatNode;
     }
-    const rayGate = (uwSunVisU as unknown as FloatNode).mul(uwAmtU as unknown as FloatNode) as unknown as FloatNode;
+    const rayGate = (uwSunVisU as unknown as FloatNode).mul(uwPix) as unknown as FloatNode;
     const godRays = (uwCeilLightU as unknown as Vec3Node).mul(shaftAccum.mul(float(UW_GODRAY / UW_GODRAY_STEPS)).mul(rayGate));
 
-    pp.outputNode = fxaa(vec4((under as unknown as Vec3Node).add(shimAdd).add(godRays), float(1)));
+    // ── ⭐ MENISCO (S7): banda fina en la LÍNEA DE AGUA (depthBelow=0) que "vende" la transición (feature Meniscus
+    //    de Crest). Grosor ~constante en PÍXELES vía derivadas de pantalla (clamp anti-pico en las siluetas de la
+    //    escena). Color = agua del bioma ACLARADA (uwCeilLightU, D117 — nunca un color fijo). Solo en la
+    //    transición: se apaga muy por encima (engage→0) y al sumergirse del todo (oneMinus(mEye)→0, ya no hay
+    //    línea visible en el encuadre). Es lo que separa un corte AAA de una costura dura.
+    const wlAbs = depthBelow.abs() as unknown as FloatNode;
+    // fwidth = |∂/∂x| + |∂/∂y| de la profundidad firmada → grosor ~constante en píxeles; clamp anti-pico en
+    // siluetas. dFdx/dFdy piden VECTOR (por eso en waterMaterial van sobre vec3), así que promuevo a vec2 y tomo .x.
+    const dB2 = vec2(depthBelow, float(0));
+    const wlW = dFdx(dB2)
+      .x.abs()
+      .add(dFdy(dB2).x.abs())
+      .mul(float(UW_MENISCUS_PX))
+      .clamp(float(0.004), float(0.5)) as unknown as FloatNode;
+    const meniscus = smoothstep(float(0), wlW, wlAbs)
+      .oneMinus()
+      .mul(engage)
+      .mul(mEye.oneMinus())
+      .mul(float(UW_MENISCUS_STR)) as unknown as FloatNode;
+    const outRGB = (under as unknown as Vec3Node).add(shimAdd).add(godRays) as unknown as Vec3Node;
+    const outMenisc = mix(outRGB, (uwCeilLightU as unknown as Vec3Node).mul(float(UW_MENISCUS_BRIGHT)), meniscus);
+    pp.outputNode = fxaa(vec4(outMenisc as unknown as Vec3Node, float(1)));
     return pp;
-  }, [gl, scene, camera, uwAmtU, uwSigmaU, uwMurkU, uwMurkDeepU, uwCeilLightU, uwCamRightU, uwCamUpU, uwCamBackU, uwCamWSU, uwTimeU, uwSunWSU, uwSunVisU, uwLightU, uwHU, upViewU, projU]);
+  }, [gl, scene, camera, uwHSignedU, uwSigmaU, uwMurkU, uwMurkDeepU, uwCeilLightU, uwCamRightU, uwCamUpU, uwCamBackU, uwCamWSU, uwTimeU, uwSunWSU, uwSunVisU, uwLightU, uwHU, upViewU, projU]);
 
   useFrame((_, delta) => {
     // ¿La CÁMARA está bajo la lámina? Misma fuente única determinista que la sim (`waterLevelAt`). Con HISTÉRESIS:
@@ -373,19 +423,18 @@ export default function AtmosphereFX() {
     uwSunWSU.value.set(atmo.current.sunDir[0], atmo.current.sunDir[1], atmo.current.sunDir[2]);
     uwSunVisU.value = atmo.current.sunDir[1] > 0.02 ? Math.min(1, atmo.current.sunDir[1] * 3) : 0; // fade al amanecer/atardecer
 
-    // ⭐ FIX BUG 1 (muro verde en la línea media): el objetivo del efecto es CONTINUO, no un booleano con banda
-    // muerta. La histéresis dejaba una franja (0–12 cm bajo la lámina) con el fog en 0 mientras la cámara YA
-    // estaba bajo el plano → se veía la cara trasera CRUDA (muro verde). Ahora un smoothstep sobre la profundidad
-    // de la cámara respecto al nivel de REPOSO: dentro de la banda ±UW_HYST el efecto está SIEMPRE parcialmente
-    // encendido → jamás un frame bajo el agua sin niebla. Estable ante olas (usa el nivel de reposo, no la lámina
-    // olada, misma razón que la histéresis original). `submerged` (arriba, con histéresis) se conserva SOLO para
-    // el estado grueso del HUD/nado — nunca vuelve a gatear el efecto visual.
-    // Rampa exponencial temporal encima (D120: con `delta`, jamás `elapsedTime` — este useFrame es el de priority).
-    const target = w !== null ? THREE.MathUtils.smoothstep(w.level - camera.position.y, -UW_HYST, UW_HYST) : 0;
-    let next = uwAmt.current + (target - uwAmt.current) * (1 - Math.exp(-UW_LAMBDA * delta));
-    if (Math.abs(target - next) <= 1e-3) next = target; // aterriza EXACTO: fuera del agua debe ser 0 puro = no-op
-    uwAmt.current = next;
-    uwAmtU.value = next;
+    // ⭐ S7 (EL FIX DEL "MEDIO"): el efecto submarino ya NO se maneja con un escalar global (era el "lavado/muro"
+    // uniforme del borde: teñía toda la pantalla por igual, incluido el cielo). Ahora el shader decide POR PÍXEL a
+    // partir de la ALTURA FIRMADA de la lámina sobre la cámara: `uwHSignedU` = nivel − camY (+ bajo el agua, − sobre).
+    // Se mide contra el nivel de REPOSO (waterLevelAt, D116 — no la lámina desplazada ±0.11 m por la ola) ⇒ sin
+    // flicker por las crestas. Fuera de un lago (w null) → muy negativo ⇒ el post queda en no-op puro (look intacto).
+    // Suavizado exponencial (D120: con `delta`, jamás `elapsedTime` — este useFrame es el de priority) para que un
+    // cruce rápido no dé un pop de 1 frame. `submerged` (arriba, con histéresis) sigue SOLO para el HUD/nado.
+    const targetH = w !== null ? w.level - camera.position.y : -1000;
+    let nextH = uwHSmooth.current + (targetH - uwHSmooth.current) * (1 - Math.exp(-UW_LAMBDA * delta));
+    if (Math.abs(targetH - nextH) <= 1e-3) nextH = targetH; // aterriza EXACTO
+    uwHSmooth.current = nextH;
+    uwHSignedU.value = nextH;
 
     post.render();
   }, 1);
