@@ -32,6 +32,7 @@ function makeBody(radius: number): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = SKY_RENDER_ORDER;
+  mesh.userData.hideFromReflection = true; // ⭐ S7 (D123): el agua refleja el CIELO pero NO el sol/luna → se ocultan del reflector
   return mesh;
 }
 
@@ -69,6 +70,7 @@ export default function SunMoon() {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
     m.frustumCulled = false;
     m.renderOrder = HALO_RENDER_ORDER;
+    m.userData.hideFromReflection = true; // ⭐ S7 (D123): el halo aditivo del sol NO va al reflejo (era el overdraw que trababa)
     return m;
   }, []);
 

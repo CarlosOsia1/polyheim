@@ -49,6 +49,7 @@ export default function Starfield({ count = 1600, radius = 120 }: { count?: numb
 
     const pts = new THREE.Points(geo, mat);
     pts.renderOrder = -0.8; // tras el domo (-1), antes de sol/luna (-0.6) y del terreno (0)
+    pts.userData.hideFromReflection = true; // ⭐ S7 (D123): el agua refleja el CIELO pero NO las estrellas → se ocultan del reflector
     return pts;
   }, [count, radius]);
 

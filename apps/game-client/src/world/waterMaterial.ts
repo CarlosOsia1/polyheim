@@ -41,7 +41,7 @@ import {
   attribute,
   reflector,
 } from 'three/tsl';
-import type { FloatNode, Vec3Node } from './scatter/nodeTypes';
+import type { FloatNode, Vec2Node, Vec3Node } from './scatter/nodeTypes';
 
 /**
  * Material del AGUA LOW-POLY (S5 — REBUILD #2, clon del asset «Low Poly Water | 100% GPU» de Unity que eligió
@@ -150,8 +150,9 @@ const RADIAL_FEATHER = 10; // m — suavizado del backstop radial (ver abajo)
 const FRESNEL_STR = 0.35; // «sheen» al rasante: cuánto se ACLARA el borde del agua hacia su color de bajío (no cielo)
 // ⭐ REFLEXIÓN PLANAR ACOTADA (S6): la superficie refleja el ENTORNO real (terreno/rocas/árboles) — reflexión de
 // verdad (nodo `reflector`, matemática de espejo correcta). ACOTADA para NO trabar: (1) media-res BAJA; (2) OCULTA
-// el cielo/sol/estrellas del render de reflexión (mata el overdraw del sol que trababa + cumple «el agua no refleja
-// el cielo», D117). Ponderada por Fresnel: al rasante refleja el terreno, ~0 desde arriba (se ve el fondo).
+// SOL/halo/LUNA/estrellas del render de reflexión (D123, S7: mata el overdraw del sol que trababa; la luna se
+// sintetiza aparte como moonglade). El CIELO (domo) SÍ se refleja ahora (D123 REABRE la cláusula «el agua no refleja
+// el cielo» de D117: da qué reflejar día y noche). Ponderada por Fresnel: al rasante refleja el entorno, ~0 desde arriba.
 const REFLECT_STRENGTH = 0.9; //   cuánto pesa el reflejo al rasante (0 = sin reflejo · 1 = espejo pleno al rasante)
 const REFLECT_DISTORT = 0.03; //   cuánto ondula el reflejo con la normal de ola (≈ REFRACT_STR)
 const REFLECT_BIOME_TINT = 0.3; // cuánto TIÑE el reflejo hacia el color del agua del bioma (0 = espejo puro · 1 = teñido)
@@ -205,7 +206,18 @@ const NIGHT_MOON_MIN = 0.35;
 const GLINT_E0 = 0.95; //      umbral del destello (alto = destellos más escasos y puntuales)
 const GLINT_BAND = 0.04; //    ancho del borde del destello
 const GLINT_INT = 0.55; //     intensidad del destello del SOL (día)
-const GLINT_MOON_INT = 0.22; // intensidad del destello de la LUNA (noche): sutil, el agua nocturna es oscura
+// ── SENDERO LUNAR / moonglade (S7, investigación D114: RDR2/Sea of Thieves/Cox-Munk). NO es un disco reflejado:
+//    es el especular de la LUNA (half-vector) ELONGADO hacia su azimut por la varianza de facetas → una FRANJA,
+//    no una chispa. Se SINTETIZA analíticamente (el reflector no refleja la luna de forma confiable: SunMoon sigue
+//    la cámara principal). Físico: largo ∝ rugosidad de ola; ancho/largo ∝ sin(elevación de la luna).
+const MOONGLADE_LEN = 0.55; //   tolerancia especular A LO LARGO del azimut de la luna (↑ = sendero más largo)
+const MOONGLADE_WID = 0.1; //    tolerancia A TRAVÉS del azimut (↓ = sendero más angosto/definido)
+const MOONGLADE_SHARP = 1.4; //  nitidez del borde del sendero (↑ = borde más duro)
+const MOONGLADE_INT = 0.5; //    intensidad del sendero lunar (0 = sin sendero)
+// Fuerza del REFLEJO de entorno de noche SIN luna (con luna sube hasta NIGHT_SHEEN). El Fresnel es GEOMÉTRICO
+// (igual día y noche): lo que baja de noche es la RADIANCIA reflejada; se atenúa, NO se apaga (queda el cielo).
+const NIGHT_SHEEN_NOMOON = 0.4; // reflejo nocturno sin luna (piso: el cielo reflejado siempre se ve un poco)
+const REFL_MOON_TINT = 0.3; //    cuánto tiñe el reflejo hacia el color REAL de la luna de noche (D117: modula, no reemplaza)
 const SPARKLE_INT = 0.1; //    motas de brillo extra (solo de día, con el sol)
 const SPARKLE_CUTOFF = 1.05;
 
@@ -268,6 +280,9 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   // Solución (lo que pidió Carlos): OCULTAR TODA superficie de agua durante el render del reflejo. Monkey-patch del
   // `updateBefore`: barato (2 meshes), reasignado ANTES del build → el sistema de updates llama esta versión.
   // (Los god rays / niebla submarina son nodos del POST, no de la escena → nunca entran al reflejo: nada que hacer.)
+  // ⭐ S7 (D123): el MISMO monkey-patch oculta además SOL/halo/LUNA/estrellas (marcados `hideFromReflection` en
+  // SunMoon/Starfield) → el reflejo lleva CIELO + terreno, sin los astros (mata el overdraw del sol; la luna se
+  // sintetiza como moonglade). El domo NO se marca → el cielo sí se refleja.
   {
     const base = refl.reflector as unknown as {
       updateBefore: (frame: { scene: THREE.Scene }) => unknown;
@@ -277,7 +292,7 @@ export function createWaterMaterial(rWater: number, rClip: number): {
     base.updateBefore = (frame) => {
       hidden.length = 0;
       frame.scene.traverse((o) => {
-        if (o.userData.isWaterSurface === true && o.visible) {
+        if ((o.userData.isWaterSurface === true || o.userData.hideFromReflection === true) && o.visible) {
           o.visible = false;
           hidden.push(o);
         }
@@ -353,6 +368,10 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   //    atardecer, sin saturar) → 8am ≠ 1pm, que es lo que faltaba. Lambert con DAY_CURVE = 1.
   const dayLight = pow(sunEl, float(DAY_CURVE)) as unknown as FloatNode;
   const moonEl = max(float(0), moonDirU.y) as unknown as FloatNode; // elevación de la luna (0 bajo el horizonte)
+  // PRESENCIA de luna ∈ [0,1] = elevación × intensidad (0 sin luna / bajo el horizonte → 1 luna llena y alta).
+  // ⭐ S7: alimenta TODO lo nocturno moon-driven — fuerza del reflejo, tinte frío del cuerpo/reflejo y el sendero
+  // lunar → noche sin luna = gris apagada; luna llena alta = azul-plateada con espejo tenue de cielo (pedido de Carlos).
+  const moonPresence = saturate(moonEl.mul(3)).mul(saturate(moonIntU as unknown as FloatNode)) as unknown as FloatNode;
 
   // ── Sombreado por FACETA (look low-poly) → HACE VISIBLE el oleaje en un material unlit: cada cara capta la
   //    luz según su inclinación. La luz principal = sol sesgado hacia arriba (funciona también de noche, tenue). ──
@@ -434,10 +453,13 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   // hacia un azul lunar. De día (dayF=1 → nightAmt=0) es no-op. El brillo lo baja aparte ×dayLevel (no se duplica).
   const nightAmt = oneMinus(sunUp) as unknown as FloatNode; // gate, NO el brillo: a las 8am es día pleno (0), no «medio noche»
   const SCOTOPIC = vec3(0.1, 0.55, 0.35); // pesos de luma nocturnos (el rojo casi no cuenta)
-  const MOON = vec3(0.55, 0.7, 1.0); //      casta fría de la luna (hue ~215°)
   const waterLum = dot(waterCol, SCOTOPIC);
+  // DESATURACIÓN (Purkinje) por HORA: incluso una noche sin luna se lee grisácea/fría al ojo (visión escotópica).
   const waterDesat = mix(waterCol, vec3(waterLum), nightAmt.mul(NIGHT_DESAT));
-  const waterColDN = waterDesat.mul(mix(vec3(1, 1, 1), MOON, nightAmt.mul(NIGHT_COOL)));
+  // ⭐ S7 ENFRIADO hacia el COLOR REAL de la luna (moonColU, D117 — antes un hex FIJO `vec3(0.55,0.7,1.0)`),
+  // MODULADO por la PRESENCIA de luna: noche sin luna → casi sin enfriar (solo el desat gris); luna llena → azul-plata.
+  const coolAmt = nightAmt.mul(NIGHT_COOL).mul(moonPresence) as unknown as FloatNode;
+  const waterColDN = waterDesat.mul(mix(vec3(1, 1, 1), moonColU as unknown as Vec3Node, coolAmt));
 
   // Cuerpo TRANSLÚCIDO por MUESTREO (no por alpha): mezcla la escena refractada con el color de agua según la
   // profundidad (orilla casi transparente → hondo casi opaco). El fondo oscuro de noche oscurece el agua solo.
@@ -448,19 +470,30 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   const tintAmt = saturate(mix(float(TINT_MIN), float(TINT_MAX), opacityDepthTd).mul(SURFACE_OPACITY).mul(pathMul));
   const body = mix(sceneBehind, waterColDN, tintAmt);
 
-  // ── ⭐ REFLEXIÓN PLANAR ACOTADA DEL ENTORNO (S6): la superficie refleja el TERRENO real (rocas, árboles, colinas)
-  //    — `refl.rgb` = escena renderizada desde la cámara ESPEJO: terreno/rocas/árboles + cielo, pero SIN agua (toda
-  //    superficie de agua se oculta arriba → evita el feedback que trababa). Cielo incluido: decisión pendiente. El
-  //    UV se distorsiona
-  //    con la normal de ola (rizado), atenuado por profundidad. Ponderada por Fresnel: al RASANTE domina el reflejo
-  //    del terreno; casi VERTICAL (desde arriba) Fresnel→0 y domina `body` (se ve el fondo). Tinte hacia el bioma.
+  // ── ⭐ REFLEXIÓN PLANAR ACOTADA DEL ENTORNO (S6 · S7): la superficie refleja el TERRENO real (rocas, árboles,
+  //    colinas) + el CIELO (domo) — `refl.rgb` = escena desde la cámara ESPEJO. ⭐ S7 (D123, reabre D117): AHORA
+  //    incluye el CIELO pero SIGUE excluyendo sol/halo/LUNA/estrellas (marcados `hideFromReflection`, ocultados en
+  //    el monkey-patch de arriba) → el cielo da qué reflejar día y noche, sin el overdraw del sol que trababa y sin
+  //    un disco de luna mal ubicado (la luna se sintetiza aparte, ver moonglade). El UV se distorsiona con la normal
+  //    de ola (rizado). Ponderada por Fresnel: al RASANTE domina el reflejo; casi VERTICAL Fresnel→0 y domina `body`.
   refl.uvNode = refl.uvNode!.add(nFlat.xz.mul(REFLECT_DISTORT).mul(saturate(waterMeters.mul(0.6))));
   const reflCol = refl.rgb as unknown as Vec3Node;
   const reflTinted = mix(reflCol, reflCol.mul(shallow) as unknown as Vec3Node, float(REFLECT_BIOME_TINT));
+  // ⭐ S7: tinte lunar SUTIL del reflejo de noche (el cielo reflejado ya es frío; esto lo refuerza con el color REAL
+  // de la luna, modulado por presencia de luna). D117: MODULA sobre lo derivado del bioma/cielo, no lo reemplaza.
+  const reflNight = mix(
+    reflTinted,
+    reflTinted.mul(moonColU as unknown as Vec3Node) as unknown as Vec3Node,
+    nightAmt.mul(moonPresence).mul(float(REFL_MOON_TINT)),
+  );
+  // ⭐ S7: factor de noche del reflejo DRIVEN por la luna (antes constante NIGHT_SHEEN, ciega a la luna): el Fresnel
+  // es geométrico (igual día y noche); lo que baja de noche es la RADIANCIA. Sin luna → NIGHT_SHEEN_NOMOON (piso: el
+  // cielo aún se refleja); con luna alta+brillante → NIGHT_SHEEN pleno. NUNCA 0 (apagarlo deja el agua muerta y plana).
+  const nightSheen = mix(float(NIGHT_SHEEN_NOMOON), float(NIGHT_SHEEN), moonPresence);
   const reflFres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5))
     .mul(REFLECT_STRENGTH)
-    .mul(mix(float(NIGHT_SHEEN), float(1), sunUp));
-  const withSheen = mix(body, reflTinted, reflFres);
+    .mul(mix(nightSheen, float(1), sunUp));
+  const withSheen = mix(body, reflNight, reflFres);
 
   // ── FOAM DE INTERSECCIÓN CELULAR. Estructura PROBADA (la que le gustó a Carlos): banda de orilla `shoreProx`
   //    por profundidad (1 pegada al terreno → 0 en agua honda ⇒ CERO espuma en el centro), MORDIDA por ruido.
@@ -511,14 +544,21 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   const sparkle = step(float(SPARKLE_CUTOFF), s1.add(s2));
   const glow = glint.mul(GLINT_INT).add(sparkle.mul(SPARKLE_INT)).mul(sunOn);
 
-  // Destello de la LUNA (noche): MISMO mecanismo por faceta que el sol, con el half-vector de la luna → el lago
-  // refleja la luna igual que refleja el sol. Gateado por la luna sobre el horizonte + su intensidad (0 de día,
-  // porque de día la luna está apagada/bajo el horizonte). Intensidad propia y baja: el glow no pasa por dayLevel.
+  // ── ⭐ SENDERO LUNAR (moonglade, S7): el especular de la luna ELONGADO hacia su azimut = la franja de luz sobre
+  //    el agua (la firma nocturna que faltaba; antes era una chispa casi isotrópica). Se ensancha ANISOTRÓPICAMENTE
+  //    la desviación del half-vector: mucha tolerancia A LO LARGO del azimut de la luna (MOONGLADE_LEN), poca A
+  //    TRAVÉS (MOONGLADE_WID) → una elipse estirada hacia la luna = franja, no punto. La varianza de facetas (nFlat
+  //    por triángulo) lo localiza y lo hace titilar, animado por la ola (= `time`, D120). El color lo pone moonColU
+  //    al sumarse abajo (frío, casi blanco: la investigación pide highlight neutro, el frío va en el agua alrededor).
   const halfMoon = normalize(moonDirU.add(viewDir));
-  const ndhMoon = saturate(dot(nFlat, halfMoon));
-  const glintMoon = smoothstep(e0, e0.add(GLINT_BAND), ndhMoon).mul(graze);
-  const moonOn = saturate(moonEl.mul(4)).mul(saturate(moonIntU)); // luna arriba y encendida
-  const glowMoon = glintMoon.mul(GLINT_MOON_INT).mul(moonOn);
+  const moonAz = normalize(vec2(moonDirU.x, moonDirU.z)) as unknown as Vec2Node; // azimut horizontal hacia la luna
+  // Desviación TANGENCIAL del half-vector respecto a la normal de la faceta, en el plano XZ (cuánto se desalinea).
+  const hTan = halfMoon.xz.sub(nFlat.xz.mul(dot(nFlat, halfMoon))) as unknown as Vec2Node;
+  const gAlong = dot(hTan, moonAz).div(float(MOONGLADE_LEN)) as unknown as FloatNode; //   a lo largo del azimut (tolerante)
+  const gAcross = dot(hTan, vec2(moonAz.y.negate(), moonAz.x)).div(float(MOONGLADE_WID)) as unknown as FloatNode; // a través (estrecho)
+  const gErr = gAlong.mul(gAlong).add(gAcross.mul(gAcross)) as unknown as FloatNode; // distancia elíptica² al centro
+  const moonGlade = pow(oneMinus(saturate(gErr)), float(MOONGLADE_SHARP)).mul(graze) as unknown as FloatNode;
+  const glowMoon = moonGlade.mul(float(MOONGLADE_INT)).mul(moonPresence) as unknown as FloatNode;
 
   // TINTE del SOL: el agua se calienta con el COLOR REAL del sol mientras esté sobre el horizonte (cálido al
   // atardecer, neutro al mediodía) y vuelve a neutro de noche. Reusa el `sunUp` de arriba (fuente ÚNICA del gate).
