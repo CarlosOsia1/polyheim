@@ -66,7 +66,7 @@ const DEBUG_UW_SHIMMER = false;
 /** Extinción de referencia (m⁻¹) del VIEW-path: el DIAL de VISIBILIDAD (cuánto VES), NO de color (rebuild S6,
  *  truco Subnautica: σ_view baja y separada; el COLOR/oscurecimiento lo pone el gradiente vertical, no σ).
  *  d_half = ln2/σ_azul: 0.12→σ_azul≈0.05→~14 m (fondo del lago de 22 m visible) · 0.36→~2 m (sopa = el bug). */
-const UW_SIGMA_REF = 0.12;
+const UW_SIGMA_REF = 0.18;
 /** Piso de extinción: ningún canal es perfectamente transparente (si no, el agua clara no teñiría nada). */
 const UW_SIGMA_MIN = 0.04;
 /** BRILLO del submarino según la hora — el par NOCHE/DÍA (dial doble). `dayF` interpola de NIGHT→DAY con la
@@ -115,6 +115,19 @@ const UW_SHIMMER = 0.9; //       fuerza de las cáusticas (0 = techo liso)
 const UW_SHIMMER_SCALE = 0.35; // celdas/m del patrón (frecuencia espacial de los dapples)
 const UW_SHIMMER_SPEED = 0.4; //  deriva (scroll) — los parches FLUYEN visiblemente
 const UW_CAUSTIC_SHARP = 2.2; //  agudeza (pow): ↑ dapples más chicos y definidos · ↓ manchas suaves
+/** GOD RAYS VOLUMÉTRICOS (Fase 3, redis. S6): haces de luz PARALELOS a la dirección del sol que ENTRAN por
+ *  MÚLTIPLES puntos de la superficie (refracción) y bajan por el AGUA — WORLD-ANCHORED (no nadan con la cámara).
+ *  Marcho el rayo de vista por el agua; en cada paso trazo el punto DE VUELTA a la superficie por la dirección del
+ *  sol → si «entró» por un punto brillante del patrón de superficie, el haz brilla ahí. Acumulo (volumétrico). */
+const UW_GODRAY = 1; //          fuerza de los haces (0 = sin haces)
+const UW_GODRAY_SCALE = 0.5; //   frecuencia espacial del patrón de haces (celdas/m) — ↑ más haces y más finos
+const UW_GODRAY_SHARP = 4.0; //    NITIDEZ del borde de los haces (pow) — ↑ bordes más duros/definidos
+const UW_GODRAY_CUTOFF = 0.1; //  SEPARACIÓN: recorta el ruido bajo este umbral (más HUECO NEGRO entre haces) SIN
+//                                 perder nitidez. ↑ = haces más SEPARADOS/aislados · 0 = sin separación extra
+const UW_GODRAY_SPEED = 0.3; //    deriva del patrón de entrada en la superficie (titileo lento)
+const UW_GODRAY_REACH = 54; //     m — hasta dónde marcho el rayo por el agua (largo de los haces)
+const UW_GODRAY_DEPTH = 9; //      m — profundidad a la que los haces se desvanecen (más brillantes cerca de la superficie)
+const UW_GODRAY_STEPS = 6; //      pasos del marchado volumétrico (↑ = haces más suaves, más costo)
 
 export default function AtmosphereFX() {
   const gl = useThree((s) => s.gl);
@@ -137,6 +150,9 @@ export default function AtmosphereFX() {
   const uwCamBackU = useMemo(() => uniform(new THREE.Vector3(0, 0, 1)), []); // +z de cámara en mundo (mira hacia −z)
   const uwCamWSU = useMemo(() => uniform(new THREE.Vector3()), []); //          posición de cámara en mundo
   const uwTimeU = useMemo(() => uniform(0), []); //                            reloj = delta ACUMULADO (jamás elapsedTime)
+  const uwSunWSU = useMemo(() => uniform(new THREE.Vector3(0, 1, 0)), []); //   dirección del SOL en MUNDO (god rays volumétricos)
+  const uwSunVisU = useMemo(() => uniform(0), []); //                          sol visible/día (0 detrás/bajo horizonte)
+  const uwLightU = useMemo(() => uniform(1), []); //                           luz submarina = dayF: atenúa TODO el submarino con el sol
   const uwHU = useMemo(() => uniform(0), []); //                          altura de la lámina SOBRE la cámara (m)
   const upViewU = useMemo(() => uniform(new THREE.Vector3(0, 1, 0)), []); // UP del mundo, en espacio de VISTA
   const projU = useMemo(() => uniform(new THREE.Vector2(1, 1)), []); //   (tanHalfFov·aspect, tanHalfFov)
@@ -225,11 +241,16 @@ export default function AtmosphereFX() {
     const shim = saturate(pow(n1.mul(n2).mul(2.6), float(UW_CAUSTIC_SHARP))) as unknown as FloatNode;
     // Techo = brillo por `snell` (el SHIMMER se suma aparte, ADITIVO encima de la niebla — ver abajo).
     const ceilCol = mix(uwMurkU as unknown as Vec3Node, uwCeilLightU as unknown as Vec3Node, snell);
-    // TECHO TRASLÚCIDO: deja ver ~10% del mundo de AFUERA (`composed` = la escena real sobre el agua, ahora que el
-    // mesh es FrontSide y no la tapa) → agua traslúcida desde abajo. La niebla del techo (T abajo) lo desvanece
-    // con la profundidad, así que solo se «asoma» cerca de la superficie.
-    const ceilSeeThrough = mix(ceilCol, composed as unknown as Vec3Node, float(UW_CEIL_SEETHROUGH));
-    const background = ceilHitFirst.select(ceilSeeThrough, composed as unknown as Vec3Node);
+    // ⭐ FIX AMANECER/ATARDECER: la escena submarina (fondo, rocas, y lo que se asoma por el techo) se ATENÚA con la
+    //    LUZ del sol (uwLightU = dayF) → a menos luz, MENOS visibilidad (como debe ser). Antes solo la murk seguía al
+    //    sol y la escena no → al amanecer la murk se apagaba y dejaba ver la escena = «irónicamente ves más». Ahora
+    //    TODO el submarino sigue al sol: brillante a mediodía, oscuro al amanecer/atardecer/noche.
+    const sceneUW = (composed as unknown as Vec3Node).mul(uwLightU as unknown as FloatNode) as unknown as Vec3Node;
+    // TECHO TRASLÚCIDO: deja ver ~10% del mundo de AFUERA (`sceneUW` = escena atenuada por la luz, ahora que el mesh
+    // es FrontSide y no la tapa) → agua traslúcida desde abajo. La niebla del techo (T abajo) lo desvanece con la
+    // profundidad, así que solo se «asoma» cerca de la superficie.
+    const ceilSeeThrough = mix(ceilCol, sceneUW, float(UW_CEIL_SEETHROUGH));
+    const background = ceilHitFirst.select(ceilSeeThrough, sceneUW);
 
     // ── Beer-Lambert POR CANAL (σ_view BAJA = visibilidad) con PISO de transmitancia (UW_T_FLOOR) → el fondo NUNCA
     //    se disuelve del todo. El color/oscurecimiento lo pone el GRADIENTE (arriba), no σ → se VE el fondo, no sopa.
@@ -254,9 +275,35 @@ export default function AtmosphereFX() {
     //    (nunca cielo). Animado por uwTimeU. Es el MISMO patrón aditivo que usarán los god rays y las cáusticas.
     const shimGate = ceilHitFirst.select(saturate(upY), float(0)).mul(uwAmtU as unknown as FloatNode) as unknown as FloatNode;
     const shimAdd = (uwCeilLightU as unknown as Vec3Node).mul(shim.mul(UW_SHIMMER).mul(shimGate));
-    pp.outputNode = fxaa(vec4((under as unknown as Vec3Node).add(shimAdd), float(1)));
+
+    // ── GOD RAYS VOLUMÉTRICOS (⭐ Fase 3 redis. S6, pedido de Carlos): haces PARALELOS a la dir del sol que ENTRAN
+    //    por MÚLTIPLES puntos de la superficie (refracción) y bajan por el AGUA — WORLD-ANCHORED (no nadan con la
+    //    cámara). Marcho el rayo de vista por el agua (dirWorld); en cada paso trazo el punto DE VUELTA a la
+    //    superficie por la dir del sol → entryXZ. Si entró por un punto brillante del patrón de superficie, el haz
+    //    brilla ahí. Acumulo = volumétrico. El entryXZ se inclina con la profundidad → sigue la INCLINACIÓN del sol.
+    const level = uwCamWSU.y.add(uwHU) as unknown as FloatNode; // Y de la superficie del agua
+    const sunY = max(uwSunWSU.y, float(0.15)) as unknown as FloatNode; // evita haces infinitos con el sol bajo
+    const gdrift = uwTimeU.mul(UW_GODRAY_SPEED) as unknown as FloatNode;
+    const marchMax = min(d, float(UW_GODRAY_REACH)) as unknown as FloatNode; // hasta la escena/techo o el largo máx
+    let shaftAccum = float(0) as unknown as FloatNode;
+    for (let i = 0; i < UW_GODRAY_STEPS; i++) {
+      const P = uwCamWSU.add(dirWorld.mul(marchMax.mul(float((i + 0.5) / UW_GODRAY_STEPS)))); // punto de mundo en el agua
+      const pDepth = level.sub(P.y) as unknown as FloatNode; // profundidad bajo la superficie
+      const entryXZ = P.xz.add(uwSunWSU.xz.mul(pDepth.div(sunY))); // XZ donde el rayo de luz ENTRÓ (inclinado por el sol)
+      const sN = mx_noise_float(vec3(entryXZ.mul(UW_GODRAY_SCALE).add(vec2(gdrift, gdrift.mul(0.6))), float(0)));
+      // Recorta bajo UW_GODRAY_CUTOFF y REMAPEA [cutoff,1]→[0,1] → más HUECO NEGRO entre haces (separación), y
+      // LUEGO agudiza (pow SHARP) → nitidez independiente. Así se pueden tener haces nítidos Y separados.
+      const sN01 = saturate(sN.mul(0.5).add(0.5).sub(float(UW_GODRAY_CUTOFF)).mul(float(1 / (1 - UW_GODRAY_CUTOFF))));
+      const sh = saturate(pow(sN01, float(UW_GODRAY_SHARP)));
+      const fade = saturate(float(1).sub(pDepth.div(float(UW_GODRAY_DEPTH)))); // más brillante cerca de la superficie
+      shaftAccum = shaftAccum.add(sh.mul(fade)) as unknown as FloatNode;
+    }
+    const rayGate = (uwSunVisU as unknown as FloatNode).mul(uwAmtU as unknown as FloatNode) as unknown as FloatNode;
+    const godRays = (uwCeilLightU as unknown as Vec3Node).mul(shaftAccum.mul(float(UW_GODRAY / UW_GODRAY_STEPS)).mul(rayGate));
+
+    pp.outputNode = fxaa(vec4((under as unknown as Vec3Node).add(shimAdd).add(godRays), float(1)));
     return pp;
-  }, [gl, scene, camera, uwAmtU, uwSigmaU, uwMurkU, uwMurkDeepU, uwCeilLightU, uwCamRightU, uwCamUpU, uwCamBackU, uwCamWSU, uwTimeU, uwHU, upViewU, projU]);
+  }, [gl, scene, camera, uwAmtU, uwSigmaU, uwMurkU, uwMurkDeepU, uwCeilLightU, uwCamRightU, uwCamUpU, uwCamBackU, uwCamWSU, uwTimeU, uwSunWSU, uwSunVisU, uwLightU, uwHU, upViewU, projU]);
 
   useFrame((_, delta) => {
     // ¿La CÁMARA está bajo la lámina? Misma fuente única determinista que la sim (`waterLevelAt`). Con HISTÉRESIS:
@@ -295,6 +342,7 @@ export default function AtmosphereFX() {
       // BRILLO por hora: interpola NIGHT_FLOOR→DAY_LEVEL con la elevación del sol (0 bajo el horizonte → 1 cenit).
       const sunUp = Math.min(1, Math.max(0, atmo.current.sunDir[1]));
       const dayF = UW_NIGHT_FLOOR + (UW_DAY_LEVEL - UW_NIGHT_FLOOR) * sunUp;
+      uwLightU.value = dayF; // atenúa la escena submarina con el sol (fix amanecer/atardecer: menos luz = menos visibilidad)
       uwMurkU.value.copy(waterOut).multiplyScalar(dayF * UW_SHALLOW_LIFT);
       uwMurkDeepU.value.copy(waterOut).multiplyScalar(dayF * UW_DEEP_DARK);
       uwCeilLightU.value.copy(waterOut).multiplyScalar(dayF * UW_CEIL_LIFT); // techo: agua del bioma ACLARADA (la luz)
@@ -318,6 +366,12 @@ export default function AtmosphereFX() {
     const cam = camera as THREE.PerspectiveCamera;
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5));
     projU.value.set(tanHalf * cam.aspect, tanHalf);
+
+    // GOD RAYS VOLUMÉTRICOS: NO necesitan proyectar el sol a pantalla (son world-anchored). Basta la DIRECCIÓN del
+    // sol en MUNDO (para trazar los haces de vuelta a la superficie) + el gate de sol sobre el horizonte (día). El
+    // sol puede estar en cualquier lado: los haces bajan del cielo, no dependen de dónde esté el sol en pantalla.
+    uwSunWSU.value.set(atmo.current.sunDir[0], atmo.current.sunDir[1], atmo.current.sunDir[2]);
+    uwSunVisU.value = atmo.current.sunDir[1] > 0.02 ? Math.min(1, atmo.current.sunDir[1] * 3) : 0; // fade al amanecer/atardecer
 
     // ⭐ FIX BUG 1 (muro verde en la línea media): el objetivo del efecto es CONTINUO, no un booleano con banda
     // muerta. La histéresis dejaba una franja (0–12 cm bajo la lámina) con el fog en 0 mientras la cámara YA
