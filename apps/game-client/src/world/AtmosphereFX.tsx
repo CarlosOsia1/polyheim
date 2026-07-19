@@ -69,10 +69,14 @@ const DEBUG_UW_SHIMMER = false;
 const UW_SIGMA_REF = 0.12;
 /** Piso de extinción: ningún canal es perfectamente transparente (si no, el agua clara no teñiría nada). */
 const UW_SIGMA_MIN = 0.04;
-/** Piso día/noche de la murk: la murk es luz DISPERSADA → de noche casi no hay (sin sol que disperse). BAJO a
- *  propósito (S6, pedido de Carlos: «de noche no debe brillar, o muy poco»): 0.06 = un resplandor mínimo (algo
- *  de luna), no el 0.22 que hacía glow nocturno. El fondo aún se ve un poco por el piso de transmitancia. */
+/** BRILLO del submarino según la hora — el par NOCHE/DÍA (dial doble). `dayF` interpola de NIGHT→DAY con la
+ *  elevación del sol y multiplica murk + techo + cáusticas. Sube/baja estos dos para el brillo global:
+ *   · UW_NIGHT_FLOOR = brillo de NOCHE (la murk es luz DISPERSADA → sin sol casi no hay; 0.06 = resplandor mínimo
+ *     de luna, no el 0.22 que hacía glow nocturno). ↑ noche más clara · ↓ más oscura.
+ *   · UW_DAY_LEVEL = brillo de DÍA a pleno sol (mediodía). 1.0 = como está. ↑ día más brillante · ↓ más apagado.
+ *  (Para afinar SOLO el techo/cáusticas sin tocar la murk: UW_CEIL_LIFT y UW_SHIMMER, más abajo.) */
 const UW_NIGHT_FLOOR = 0.06;
+const UW_DAY_LEVEL = 0.5;
 /** Velocidad de la rampa del cruce (1/s). Alto = conmutación casi seca (opción 1), sin pop de 1 frame. */
 const UW_LAMBDA = 16;
 /** HISTÉRESIS del cruce (m) ≈ la amplitud Gerstner real (Σamp·WAVE_SCALE = 0.11 m). El chequeo usa el nivel EN
@@ -288,7 +292,9 @@ export default function AtmosphereFX() {
       );
       // La murk es luz DISPERSADA → se apaga de noche (si no, el lago brilla en la oscuridad). Dos puntas del
       // gradiente vertical: SOMERA (aclarada, la luz entra arriba) y HONDA (oscura, con hue). Mismo color de lago.
-      const dayF = Math.max(UW_NIGHT_FLOOR, Math.max(0, atmo.current.sunDir[1]));
+      // BRILLO por hora: interpola NIGHT_FLOOR→DAY_LEVEL con la elevación del sol (0 bajo el horizonte → 1 cenit).
+      const sunUp = Math.min(1, Math.max(0, atmo.current.sunDir[1]));
+      const dayF = UW_NIGHT_FLOOR + (UW_DAY_LEVEL - UW_NIGHT_FLOOR) * sunUp;
       uwMurkU.value.copy(waterOut).multiplyScalar(dayF * UW_SHALLOW_LIFT);
       uwMurkDeepU.value.copy(waterOut).multiplyScalar(dayF * UW_DEEP_DARK);
       uwCeilLightU.value.copy(waterOut).multiplyScalar(dayF * UW_CEIL_LIFT); // techo: agua del bioma ACLARADA (la luz)
