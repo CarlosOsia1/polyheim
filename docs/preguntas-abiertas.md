@@ -148,6 +148,21 @@ Electron (D106). Luego **F2** (combate/parry EN RED — el riesgo nº1 de diseñ
 - ~~✅ **P-T5. Región inicial** — RESUELTA (→ G6): NA-Este/Miami única al
   lanzamiento (Colombia ~50–80 ms); multi-región post-v1 si la población paga.~~
 - 🟢 **P-T6. Costos de infraestructura aceptables/mes.**
+- 🟠 **P-F1a. SONIDO AMBIENTE del mundo (D102) — BLOQUEADO POR ASSETS (D151, S10).** F1 lo lista
+  como must-have, pero NO hay sistema de audio ni archivos de sonido en el repo. Para portarlo hacen
+  falta los assets de OSIA (viento/ambiente/agua) o nuevos. Decidir: ¿se copian de OSIA?, ¿PositionalAudio
+  de Three (espacial) o un lecho estéreo?, ¿el agua/ríos suenan por proximidad? Sin assets no se codea.
+- 🔴 **P-F1b. SEMILLA-MADRE + MÁSCARA CIRCULAR del P1 (D99) vs MUNDO INFINITO (F4) — CONFLICTO (D151).**
+  D99 pide «máscara circular con falloff hacia el anillo de niebla», diseñada para un piso ACOTADO. Pero
+  F4 (S4.1) hizo el mundo **INFINITO** (se quitó el clamp de radio). Implementar la máscara REVERTIRÍA esa
+  decisión — es reabrir diseño desde el código, prohibido en silencio (CLAUDE.md). Decidir con Carlos: ¿el
+  Reino Verde es infinito (D99 queda obsoleto para F1, se archiva) o acotado con anillo de niebla (se revive
+  la máscara y se registra la reversión de F4)? La «semilla-madre por piso» también implica MÚLTIPLES pisos
+  = arquitectura de fase posterior. Bloquea marcar F1 «LISTO» hasta decidirse.
+- 🟠 **P-F1c. WRAPPER ELECTRON (D106) — necesita DECISIONES + no verificable en esta sesión (D151).** Andamiaje
+  listo para hacer, pero requiere: ¿arranca en fullscreen o ventana (y tamaño)?, ¿título/ícono?, ¿auto-update
+  ya o post-alpha?, y no se puede verificar que lanza sin un display. Es aditivo (no bloquea arrancar F2). Se
+  hace en una sesión dedicada con esas respuestas.
 - 🟠 **P-T9. Canal WebRTC en PRODUCCIÓN (D148, S10).** El hot path ya corre por DataChannel
   no-confiable con fallback WS. Para que levante FUERA de LAN faltan: (a) **STUN/TURN** por
   config (¿coturn propio en el mismo Miami de G6, o servicio?); (b) medir % de jugadores tras

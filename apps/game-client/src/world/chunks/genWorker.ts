@@ -10,6 +10,7 @@
 
 import { buildTileGeometry } from './chunkGeometry';
 import { placeScatter } from './scatterPlacement';
+import { placeGrass } from './grassPlacement';
 
 export type TileRequest = {
   kind: 'tile';
@@ -22,7 +23,8 @@ export type TileRequest = {
   skirt: number;
 };
 export type ScatterRequest = { kind: 'scatter'; id: number; seed: number; cx: number; cz: number };
-export type GenRequest = TileRequest | ScatterRequest;
+export type GrassRequest = { kind: 'grass'; id: number; seed: number; cx: number; cz: number };
+export type GenRequest = TileRequest | ScatterRequest | GrassRequest;
 
 const ctx = self as unknown as {
   onmessage: ((ev: MessageEvent<GenRequest>) => void) | null;
@@ -46,7 +48,11 @@ ctx.onmessage = (ev: MessageEvent<GenRequest>) => {
       colors.buffer,
       indices.buffer,
     ]);
-  } else {
+  } else if (msg.kind === 'scatter') {
     ctx.postMessage({ id: msg.id, kind: 'scatter', items: placeScatter(msg.seed, msg.cx, msg.cz) });
+  } else {
+    // Pasto (D151): el muestreo pesado es `surfaceHeightAt` por brizna (~85/chunk) — igual de valioso
+    // moverlo del hilo principal que el scatter. Devuelve GrassBlade[] (structured-clone, como scatter).
+    ctx.postMessage({ id: msg.id, kind: 'grass', blades: placeGrass(msg.seed, msg.cx, msg.cz) });
   }
 };

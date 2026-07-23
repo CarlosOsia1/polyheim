@@ -72,10 +72,13 @@ export function setFoliageFadeMode(legacy: boolean): void {
 }
 
 export type FoliageMaterialOpts = {
-  /** DataTexture (1×capacity, RGBA float lineal) con el color por instancia. */
+  /** DataTexture 2D (tintW×tintH, RGBA float lineal, row-major) con el color por instancia (D151).
+   *  2D (no 1×N) para que la capacidad supere el límite de 8192 px de ancho de textura de GPUs de
+   *  gama baja (G4): el índice lineal `i` de la instancia mapea a (i%tintW, i/tintW). */
   tintTex: THREE.DataTexture;
-  /** Ancho de la DataTexture (para muestrear el píxel de la instancia). */
-  capacity: number;
+  /** Dimensiones de la DataTexture 2D (para muestrear el píxel de la instancia por índice lineal). */
+  tintW: number;
+  tintH: number;
   /** Desfase del mecido: 'index' (claro curado) | 'origin' (mundo streameado). */
   phaseMode: 'index' | 'origin';
   /** Radio de copa (m) para el corredor de oclusión (dato por especie). */
@@ -84,15 +87,22 @@ export type FoliageMaterialOpts = {
   fadeEnd: number | FloatNode;
 };
 
+/** UV 2D del píxel de la instancia en la textura de tinte row-major (D151): índice lineal → (col,row). */
+function tintUV(tintW: number, tintH: number) {
+  const idx = instanceIndex.toFloat();
+  const u = idx.mod(tintW).add(0.5).div(tintW);
+  const v = idx.div(tintW).floor().add(0.5).div(tintH);
+  return vec2(u, v);
+}
+
 /** Material de ÁRBOL: color por instancia + viento + oclusión/dither + fade. Lo usan claro y mundo. */
 export function createFoliageMaterial(opts: FoliageMaterialOpts): MeshStandardNodeMaterial {
   const mat = new MeshStandardNodeMaterial({ flatShading: true, roughness: 0.85 });
   const origin = attrOrigin();
   const isFoliage = attrIsFoliage();
 
-  // Color: copa = píxel de la instancia en la DataTexture; tronco = corteza (isFoliage 1/0 por vértice).
-  const u = instanceIndex.toFloat().add(0.5).div(opts.capacity);
-  const texel = texture(opts.tintTex, vec2(u, 0.5));
+  // Color: copa = píxel de la instancia en la DataTexture 2D; tronco = corteza (isFoliage 1/0 por vértice).
+  const texel = texture(opts.tintTex, tintUV(opts.tintW, opts.tintH));
   mat.colorNode = mix(color(BARK_HEX), texel.rgb, isFoliage);
 
   // Viento (vertex) + fade: se mece la posición y luego se colapsa hacia la base por distancia.
@@ -129,7 +139,8 @@ export function createFoliageMaterial(opts: FoliageMaterialOpts): MeshStandardNo
 
 export type RockMaterialOpts = {
   tintTex: THREE.DataTexture;
-  capacity: number;
+  tintW: number;
+  tintH: number;
   fadeStart: number | FloatNode;
   fadeEnd: number | FloatNode;
 };
@@ -138,8 +149,7 @@ export type RockMaterialOpts = {
 export function createRockMaterial(opts: RockMaterialOpts): MeshStandardNodeMaterial {
   const mat = new MeshStandardNodeMaterial({ flatShading: true, roughness: 0.9 });
   const origin = attrOrigin();
-  const u = instanceIndex.toFloat().add(0.5).div(opts.capacity);
-  mat.colorNode = texture(opts.tintTex, vec2(u, 0.5)).rgb;
+  mat.colorNode = texture(opts.tintTex, tintUV(opts.tintW, opts.tintH)).rgb;
   mat.positionNode = positionLocal.mul(distanceVis(origin, opts.fadeStart, opts.fadeEnd));
   return mat;
 }

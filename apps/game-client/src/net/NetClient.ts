@@ -46,28 +46,11 @@ import {
 } from './store';
 import { applyServerAtmosphere } from '../world/atmosphereRuntime';
 import { reportServerOffset } from './serverClock';
+import { sampleFromBuffer, type Sample } from './interp';
 
-/**
- * Muestra del buffer de interpolación de un remoto. `t` vive en la TIMELINE DEL SERVER
- * (tick × TICK_MS), NO en la hora de llegada (D147): las llegadas por WS/TCP vienen en ráfagas
- * (jitter) y usar `performance.now()` metía ese ruido directo en la interpolación → tembladera.
- * `vx/vz` es la velocidad AUTORITATIVA del cable: anima al remoto (bob/lean/heading) con la
- * MISMA señal suave que usa el jugador local — antes se re-derivaba numéricamente de la posición
- * interpolada y el ruido volvía loca la animación. `swimming` viaja para la pose de nado (futuras
- * animaciones leen de aquí, no re-derivan).
- */
-export type Sample = {
-  t: number;
-  x: number;
-  z: number;
-  yaw: number;
-  vx: number;
-  vz: number;
-  y?: number;
-  vy?: number; // D148: reconstruye la parábola del salto (Hermite vertical) en vez de acordarla
-  grounded?: boolean;
-  swimming?: boolean;
-};
+// La interpolación PURA + el tipo Sample viven en `./interp` (D151: testeable en Node sin las deps de
+// browser de NetClient). Se re-exporta Sample para los consumidores existentes (RemotePlayers).
+export type { Sample };
 type Remote = { handle: string; accentColor: string; buffer: Sample[] };
 
 const HANDLES = [
@@ -83,10 +66,6 @@ const HANDLES = [
   'Deneb',
 ];
 const BUFFER_MAX = 30;
-/** Extrapolación MÁXIMA (s) cuando el buffer se agota (snapshot tardío): se avanza con la última
- *  velocidad del cable hasta este tope y luego se congela. Estándar de la industria (Source ~0.25 s);
- *  corto para no dispararse lejos ante un stall real. */
-const EXTRAP_MAX_S = 0.2;
 /** Máx. de inputs pendientes re-enviados por INPUT_BUNDLE (D148): redundancia para el canal
  *  no-confiable — si se pierde un datagrama, los próximos re-traen esos seqs (Quake-style). */
 const INPUT_BUNDLE_MAX = 8;
@@ -94,22 +73,7 @@ const INPUT_BUNDLE_MAX = 8;
  *  crecería a ritmo de frame y el replay de reconciliación sería O(n)/frame; se descartan los
  *  más viejos (ya nunca se van a confirmar). Holgado: ~4 s a 60 fps. */
 const MAX_PENDING = 256;
-const TWO_PI = Math.PI * 2;
 const voiceEnc = new TextEncoder(); // para medir el tamaño en bytes del payload de voz
-
-/** Copia un Sample completo a `out` (clamps de sampleRemote; cero asignaciones). */
-function copySample(s: Sample, out: Sample): void {
-  out.t = s.t;
-  out.x = s.x;
-  out.z = s.z;
-  out.yaw = s.yaw;
-  out.vx = s.vx;
-  out.vz = s.vz;
-  out.y = s.y;
-  out.vy = s.vy;
-  out.grounded = s.grounded;
-  out.swimming = s.swimming;
-}
 
 function randomHandle(): string {
   const name = HANDLES[Math.floor(Math.random() * HANDLES.length)] ?? 'Viajero';
@@ -473,7 +437,12 @@ export class NetClient {
     // El server integra `dtMs / 1000`; el replay local debe usar EXACTAMENTE ese mismo valor
     // (dt*1000/1000 difiere de dt en ~1 ulp a veces) — autoridad y predicción, bit a bit (QA M5).
     const dtMs = dt * 1000;
-    this.pending.push({ seq: this.seq, f, r, yaw, dt: dtMs / 1000, dtMs, sprint, jump }); // replay de reconciliación
+    // ⭐ D151 (fix del hueco de determinismo del yaw): `yaw.current` del cliente es NO ACOTADO (acumula
+    // el mouse) y el server lo normalizaba con atan2(sin,cos) → `sin/cos` divergían ~1 ulp entre server
+    // y replay. Se normaliza AQUÍ una sola vez y se GUARDA y ENVÍA ese valor; el server lo pasa tal cual
+    // si cae en rango (solo normaliza fuera de rango, como guard) → ambos hacen sin/cos del MISMO número.
+    const yawN = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    this.pending.push({ seq: this.seq, f, r, yaw: yawN, dt: dtMs / 1000, dtMs, sprint, jump }); // replay de reconciliación
     // Cap del backlog: si el server dejó de confirmar (stall), no dejar crecer `pending` sin fin.
     if (this.pending.length > MAX_PENDING) this.pending.splice(0, this.pending.length - MAX_PENDING);
     // Canal de juego (D148): con el datachannel VIVO, el input va en un BUNDLE redundante (los
@@ -493,7 +462,7 @@ export class NetClient {
         // canal moribundo: cae al WS de abajo; el onclose del dc lo limpiará
       }
     }
-    this.ws.send(encode({ op: C2S.INPUT, seq: this.seq, f, r, yaw, dtMs, sprint, jump }));
+    this.ws.send(encode({ op: C2S.INPUT, seq: this.seq, f, r, yaw: yawN, dtMs, sprint, jump }));
   }
 
   sendChat(text: string): void {
@@ -658,69 +627,8 @@ export class NetClient {
    */
   sampleRemote(id: number, renderTime: number, out: Sample): boolean {
     const r = this.remotes.get(id);
-    if (!r || r.buffer.length === 0) return false;
-    const buf = r.buffer;
-    const first = buf[0]!;
-    if (renderTime <= first.t) {
-      copySample(first, out);
-      return true;
-    }
-    for (let i = 0; i < buf.length - 1; i++) {
-      const a = buf[i]!;
-      const b = buf[i + 1]!;
-      if (renderTime >= a.t && renderTime <= b.t) {
-        const span = Math.max(1, b.t - a.t);
-        const k = (renderTime - a.t) / span;
-        out.t = renderTime;
-        // HERMITE cúbica (D148, patrón Source): posición + velocidad en ambos extremos definen la
-        // curva real del movimiento, no la cuerda. A 20 Hz la lineal cortaba las esquinas (giros) y
-        // aplanaba la parábola del salto; la cúbica pasa por los mismos puntos con la MISMA suavidad
-        // que la sim. h00/h10/h01/h11 = base estándar; las velocidades van en m/s → ×(span/1000).
-        const k2 = k * k;
-        const k3 = k2 * k;
-        const h00 = 2 * k3 - 3 * k2 + 1;
-        const h10 = k3 - 2 * k2 + k;
-        const h01 = -2 * k3 + 3 * k2;
-        const h11 = k3 - k2;
-        const dtS = span / 1000;
-        out.x = h00 * a.x + h10 * a.vx * dtS + h01 * b.x + h11 * b.vx * dtS;
-        out.z = h00 * a.z + h10 * a.vz * dtS + h01 * b.z + h11 * b.vz * dtS;
-        // Velocidad del CABLE interpolada (D147): la señal que anima al remoto (bob/lean/heading) —
-        // suave por construcción, igual que la del jugador local (nunca derivar de la posición).
-        out.vx = a.vx + (b.vx - a.vx) * k;
-        out.vz = a.vz + (b.vz - a.vz) * k;
-        // v10: altura del salto (D148: la parábola ya no se acuerda — se reconstruye con vy cuando
-        // AMBOS extremos están en el aire; en suelo la y del caller la pisa el relieve igual).
-        const ay = a.y ?? 0;
-        const by = b.y ?? 0;
-        out.y =
-          a.grounded === false && b.grounded === false && a.vy !== undefined && b.vy !== undefined
-            ? h00 * ay + h10 * a.vy * dtS + h01 * by + h11 * b.vy * dtS
-            : ay + (by - ay) * k;
-        out.grounded = (a.grounded ?? true) && (b.grounded ?? true); // en el aire si CUALQUIER extremo lo está
-        out.swimming = (k < 0.5 ? a.swimming : b.swimming) ?? false; // booleano: el extremo más cercano
-        // Yaw es un ángulo: interpolar por el ARCO CORTO (normalizar el delta a [-π, π]). Sin esto,
-        // cruzar ±π gira el camino largo (~360° fantasma) y desalinea el audio espacial del remoto.
-        let dyaw = b.yaw - a.yaw;
-        if (dyaw > Math.PI) dyaw -= TWO_PI;
-        else if (dyaw < -Math.PI) dyaw += TWO_PI;
-        out.yaw = a.yaw + dyaw * k;
-        return true;
-      }
-    }
-    // Buffer agotado (snapshot tardío): EXTRAPOLAR con la última velocidad del cable, acotado a
-    // EXTRAP_MAX_S (D147). Antes se congelaba en seco → microtirones con cada llegada tardía; ahora
-    // el remoto sigue su inercia 1-2 ticks y el próximo snapshot lo re-engancha casi sin costura.
-    const last = buf[buf.length - 1]!;
-    copySample(last, out);
-    const ahead = Math.min((renderTime - last.t) / 1000, EXTRAP_MAX_S);
-    if (ahead > 0 && last.grounded !== false) {
-      // Solo en SUELO/AGUA (movimiento ~lineal). En el AIRE no: la parábola extrapolada linealmente
-      // dispara el arco del salto (mejor sostener el último punto que inventar uno peor).
-      out.x += last.vx * ahead;
-      out.z += last.vz * ahead;
-    }
-    return true;
+    if (!r) return false;
+    return sampleFromBuffer(r.buffer, renderTime, out); // interpolación PURA (D151, testeable en `./interp`)
   }
 
   private publish(status?: NetStatus): void {

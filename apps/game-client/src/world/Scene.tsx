@@ -73,7 +73,8 @@ function Forest({ trees }: { trees: Tree[] }) {
 
     const mat = createFoliageMaterial({
       tintTex,
-      capacity: n,
+      tintW: n, // textura 1×n del claro (D151): tintH=1 → tintUV equivale al 1D de antes
+      tintH: 1,
       phaseMode: 'index', // el shimmer del claro (desfase por índice), no la ráfaga espacial del mundo
       canopyRadius: pino.canopyRadius,
       fadeStart: CLARO_FADE_START,

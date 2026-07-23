@@ -260,7 +260,20 @@ test('Instance.enqueueInput (D148): puerta única — dedup por seq, clamp de dt
   inst.enqueueInput(E(1), { seq: 4, f: 1, r: 0, yaw: 1e9, dtMs: 5000 }); // dt inflado + yaw absurdo
   const inp = rt.inputs[1]!;
   assert.equal(inp.dt, 0.1, 'dt clampeado a MAX_INPUT_DT_S');
-  assert.ok(inp.yaw >= -Math.PI && inp.yaw <= Math.PI, 'yaw normalizado sin bucles');
+  assert.ok(inp.yaw >= -Math.PI && inp.yaw <= Math.PI, 'yaw fuera de rango: normalizado sin bucles');
+});
+
+test('Instance.enqueueInput (D151, determinismo): un yaw EN RANGO se pasa BIT A BIT (sin round-trip atan2)', () => {
+  const inst = new Instance('hub');
+  inst.add(E(1), 'a', '#CBB89A', { x: 10, z: 10 }, 't1');
+  // El cliente YA normaliza a (-π, π] y guarda ESE valor en pending; el server debe integrar el MISMO
+  // número (si re-aplicara atan2(sin,cos) divergiría ~1 ulp del replay del cliente).
+  const y = 1.2345678901234; // en rango
+  inst.enqueueInput(E(1), { seq: 1, f: 1, r: 0, yaw: y, dtMs: 50 });
+  assert.equal(inst.entities.get(E(1))!.inputs[0]!.yaw, y, 'yaw en rango pasa idéntico (bit a bit)');
+  // El borde exacto ±π también pasa tal cual (holgura de 1e-6).
+  inst.enqueueInput(E(1), { seq: 2, f: 1, r: 0, yaw: Math.PI, dtMs: 50 });
+  assert.equal(inst.entities.get(E(1))!.inputs[1]!.yaw, Math.PI, '±π pasa idéntico');
 });
 
 test('Instance.stateAt (D148, lag comp): rebobina a la posición de hace N ticks', () => {

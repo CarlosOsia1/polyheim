@@ -25,8 +25,9 @@ export type ChunkMesh = {
   positions: Float32Array;
   /** Color de suelo por bioma (S4.2-H3): [r,g,b] LINEAR por vértice (atributo `soilColor`). */
   colors: Float32Array;
-  /** Índices de triángulos (grilla + faldas). */
-  indices: Uint32Array;
+  /** Índices de triángulos (grilla + faldas). Uint16 cuando caben (<65536 vértices) para halvar el buffer
+   *  de VRAM/subida (D151); Uint32 solo si un tile enorme lo exigiera. `THREE.BufferAttribute` acepta ambos. */
+  indices: Uint16Array | Uint32Array;
   /** Nº total de vértices (grilla + skirt). */
   vertexCount: number;
   /** Nº de vértices de la grilla (los primeros del buffer; el resto son skirt). */
@@ -78,8 +79,10 @@ export function buildTileGeometry(
   const totalVerts = gridVertexCount + skirtVerts;
   const positions = new Float32Array(totalVerts * 3);
   const colors = new Float32Array(totalVerts * 3); // color de suelo por bioma (linear), 1 por vértice
-  // 2 triángulos por celda + 2 por segmento de falda (4 bordes × N segmentos).
-  const indices = new Uint32Array(N * N * 6 + 4 * N * 6);
+  // 2 triángulos por celda + 2 por segmento de falda (4 bordes × N segmentos). Índices en Uint16 cuando
+  // el tile cabe (<65536 vértices, el caso normal: N≤254) → mitad de bytes de VRAM y de subida (D151).
+  const indexCount = N * N * 6 + 4 * N * 6;
+  const indices = totalVerts < 65536 ? new Uint16Array(indexCount) : new Uint32Array(indexCount);
 
   let vp = 0; // puntero de vértices
   let ip = 0; // puntero de índices

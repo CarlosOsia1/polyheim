@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
-    "test": "tsx src/world/weatherConfigLint.test.ts && tsx src/world/chunks/chunkGeometry.test.ts && tsx src/world/chunks/clipmap.test.ts && tsx src/world/chunks/TerrainManager.test.ts && tsx src/world/originScatter.test.ts && tsx src/world/chunks/scatterPlacement.test.ts && tsx src/world/chunks/grassPlacement.test.ts && tsx src/world/scatter/windMath.test.ts && tsx src/world/biomeSky.test.ts && tsx src/world/flight.test.ts && tsx src/world/zoom.test.ts"
+    "test": "tsx src/world/weatherConfigLint.test.ts && tsx src/world/chunks/chunkGeometry.test.ts && tsx src/world/chunks/clipmap.test.ts && tsx src/world/chunks/TerrainManager.test.ts && tsx src/world/originScatter.test.ts && tsx src/world/chunks/scatterPlacement.test.ts && tsx src/world/chunks/grassPlacement.test.ts && tsx src/world/scatter/windMath.test.ts && tsx src/world/biomeSky.test.ts && tsx src/net/interp.test.ts && tsx src/world/flight.test.ts && tsx src/world/zoom.test.ts"
   },
   "dependencies": {
     "@polyheim/atmosphere": "workspace:*",

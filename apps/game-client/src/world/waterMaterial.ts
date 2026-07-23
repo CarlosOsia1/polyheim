@@ -185,12 +185,18 @@ const FRESNEL_STR = 0.35; // «sheen» al rasante: cuánto se ACLARA el borde de
 // SOL/halo/LUNA/estrellas del render de reflexión (D123, S7: mata el overdraw del sol que trababa; la luna se
 // sintetiza aparte como moonglade). El CIELO (domo) SÍ se refleja ahora (D123 REABRE la cláusula «el agua no refleja
 // el cielo» de D117: da qué reflejar día y noche). Ponderada por Fresnel: al rasante refleja el entorno, ~0 desde arriba.
-// ── ⭐ SSPR (D150, C6): reflejo en ESPACIO DE PANTALLA — parámetros del raymarch. ──
+// ── ⭐ SSR RAYMARCHEADO sobre superficie planar (D150/D151, C6) — reflejo en espacio de pantalla, estilo
+//    three.js SSRNode (NO el SSPR real por compute de Ghost Recon Wildlands). Parámetros del raymarch. ──
 const SSPR_STEPS = 24; //     pasos del march (con paso cuadrático: denso cerca, laxo lejos)
 const SSPR_MAX_DIST = 48; //  alcance del rayo reflejado (m) ≈ el alcance del reflejo (50 m, D138)
 const SSPR_BIAS = 0.08; //    sesgo anti-acné (m): no aceptar el golpe justo EN la superficie
 const SSPR_EDGE = 0.08; //    fade del reflejo hacia el borde de pantalla (fracción de uv)
 const SSPR_DISTORT = 0.5; //  desvío del rayo por la normal de ola (el rizado; análogo a REFLECT_DISTORT)
+const SSPR_THICK = 1.5; //    ⭐ D151: grosor MÁX (m) tras la superficie para aceptar el golpe. Un cruce con
+//                             hueco mayor = el rayo pasó DETRÁS de una silueta de primer plano (tronco/loma)
+//                             → golpe falso «estela por grosor infinito». Si el hueco excede esto → miss→cielo.
+const SSPR_REFINE = 5; //     ⭐ D151: bisecciones tras detectar el cruce → clava la intersección (nitidez del
+//                             contacto lejano, donde el paso cuadrático es grande ~4 m). Estándar de SSR (KF2).
 const REFLECT_STRENGTH = 0.9; //   cuánto pesa el reflejo al rasante (0 = sin reflejo · 1 = espejo pleno al rasante)
 const REFLECT_VERTICAL_MIN = 0.35; // ⭐ piso del reflejo al mirar VERTICAL (S10, pedido de Carlos): 0 = física pura
 //                                    (Fresnel se va a 0 desde arriba, lo de antes) · 1 = espejo pleno siempre. Afinable a ojos.
@@ -414,11 +420,13 @@ export function createWaterMaterial(
   const mat = new MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
-    // FrontSide (S6): el TECHO submarino lo dibuja el POST (AtmosphereFX, autoridad global analítica). La cara
-    // trasera del mesh (`belowCol`) ya NO es el techo — al contrario, TAPABA el mundo de afuera y estorbaba el
-    // techo TRASLÚCIDO (que deja ver ~10% de afuera, pedido de Carlos). Con FrontSide, desde abajo el mesh no
-    // dibuja nada y el post ve la escena real sobre el agua. (`belowCol` queda vestigial; `frontFacing` siempre
-    // es true → el select da aboveCol.)
+    // ⭐ DoubleSide (D151 — alineado con la realidad; antes el comentario decía FrontSide pero el código
+    // ya era DoubleSide, contradicción que detectó la auditoría). El nado P3 (✅ confirmado por Carlos)
+    // requiere que la lámina se vea DESDE ABAJO al cruzar un río nadando → DoubleSide. Con DoubleSide la
+    // cara trasera SÍ se dibuja y `frontFacing.select(aboveCol, belowCol)` (más abajo) evalúa `belowCol`
+    // cuando se mira la superficie desde abajo. AtmosphereFX sigue siendo la autoridad GLOBAL del velo
+    // submarino (analítico, por-píxel); `belowCol` es solo el color de la lámina vista desde el agua, no
+    // el techo. ⚠️ Si al nadar se ve un doble-teñido en la superficie, revisar este solape belowCol↔post.
     side: THREE.DoubleSide,
   });
 
@@ -637,15 +645,15 @@ export function createWaterMaterial(
   if (refl !== null) {
     refl.uvNode = refl.uvNode!.add(nFlat.xz.mul(REFLECT_DISTORT).mul(saturate(waterMeters.mul(0.6))));
   }
-  // ── ⭐⭐ SSPR (D150, C6 aprobado por Carlos): REFLEJO EN ESPACIO DE PANTALLA (patrón Ghost Recon
-  //    Wildlands) — en vez de re-renderizar la escena desde una cámara espejo (el costo dominante del
-  //    agua, D134), se RAYMARCHEA el rayo reflejado contra el DEPTH del framebuffer de opacos
-  //    (`viewportDepthTexture`, la MISMA ruta viewZ verificada que ya usa la profundidad del agua) y se
-  //    muestrea el COLOR ya pintado (`viewportSharedTexture`, el mismo de la refracción). CERO re-render
-  //    de escena. Límite inherente del método: lo que la pantalla NO VE (detrás de cámara, ocluido,
-  //    fuera de encuadre) no se puede reflejar → esos rayos caen al color de bajío (el mismo fallback
-  //    del modo sin reflector, D131) con fade en los bordes. Nota: los astros y el agua misma NO están
-  //    en el buffer de opacos → quedan fuera del reflejo, exactamente como el planar (D123).
+  // ── ⭐⭐ SSR RAYMARCHEADO sobre superficie planar (D150/D151, C6 aprobado por Carlos) — reflejo en
+  //    ESPACIO DE PANTALLA estilo three.js SSRNode (NO el SSPR real por compute+scatter de Ghost Recon
+  //    Wildlands; ese evita la marcha por píxel). En vez de re-renderizar la escena desde una cámara
+  //    espejo (el costo dominante del agua, D134), se RAYMARCHEA el rayo reflejado contra el DEPTH del
+  //    framebuffer de opacos (`viewportDepthTexture`, la MISMA ruta viewZ verificada de la profundidad del
+  //    agua) y se muestrea el COLOR ya pintado (`viewportSharedTexture`, el de la refracción). CERO
+  //    re-render de escena. Límite inherente: lo que la pantalla NO VE (detrás de cámara, ocluido, fuera
+  //    de encuadre) no se refleja → esos rayos caen al CIELO (analítico o del framebuffer). Los astros y
+  //    el agua misma no están en el buffer de opacos → fuera del reflejo, igual que el planar (D123).
   let ssprCol: Vec3Node | null = null;
   if (fSspr) {
     const vDir = normalize(positionWorld.sub(cameraPosition)) as unknown as Vec3Node;
@@ -653,48 +661,72 @@ export function createWaterMaterial(
     // del reflector clásico, modulado por profundidad igual que allá).
     const ripple = nFlat.xz.mul(SSPR_DISTORT).mul(saturate(waterMeters.mul(0.6))) as unknown as Vec2Node;
     const rdir = normalize(vec3(vDir.x.add(ripple.x), vDir.y.negate(), vDir.z.add(ripple.y)));
-    // ⚠️ ESTRUCTURA OBLIGADA POR WGSL (fix del «no se ve nada» de Carlos): `textureSample` exige flujo
-    // de control UNIFORME — NO puede vivir dentro de un If data-dependent. Por eso: (1) el DEPTH se
-    // muestrea INCONDICIONALMENTE en cada paso del loop (uv clampeada); (2) el If solo asigna
-    // variables (aritmética: legal); (3) el COLOR se muestrea DESPUÉS del loop (2 samples, uniforme).
+    // ⭐ D151 DITHER por-píxel: desplaza fraccionalmente las muestras del rayo entre píxeles vecinos →
+    // rompe el banding de los 24 pasos discretos (los pasos rinden como más). Ruido barato de screenUV.
+    const dither = mx_noise_float(screenUV.mul(311.7)).mul(0.5).add(0.5) as unknown as FloatNode;
+    // ⚠️ ESTRUCTURA OBLIGADA POR WGSL: `textureSample` exige flujo de control UNIFORME → NO dentro de un
+    // If data-dependent. Por eso: depth muestreado INCONDICIONALMENTE cada paso; el If solo asigna vars
+    // (aritmética); el COLOR se muestrea DESPUÉS (uniforme). Golpe por DETECCIÓN DE CRUCE (delante→detrás),
+    // insaltable con cámara picada (v4). D151: + binary-search del bracket [tLo,tHi] + cap de grosor.
     const hitUv = vec2(0.5, 0.5).toVar();
     const hasHit = float(0).toVar();
     const hitEdge = float(0).toVar();
-    // v4 (fix del reporte de Carlos «subo el ángulo y sigue sin reflejo»): el golpe ya NO es una banda
-    // de grosor fijo — con cámara PICADA el rayo sube tan empinado que un paso entero SALTABA los 2 m
-    // de banda (árboles/orilla/avatar quedaban entre dos muestras y jamás golpeaban; al rasante el rayo
-    // roza las superficies despacio y por eso sí funcionaba). Ahora es detección de CRUCE (delante en el
-    // paso anterior → detrás en este = golpe), que ningún tamaño de paso puede saltarse.
+    const tLo = float(0).toVar(); // último t DELANTE de la superficie (bracket de bisección)
+    const tHi = float(SSPR_MAX_DIST).toVar(); // primer t DETRÁS
     const prevBehind = float(0).toVar();
-    Loop({ start: 1, end: SSPR_STEPS, condition: '<=' }, ({ i }) => {
-      // Paso CUADRÁTICO: denso cerca (contactos nítidos), laxo lejos (el reflejo lejano va rizado igual).
-      const fi = float(i as unknown as FloatNode).div(SSPR_STEPS);
-      const t = fi.mul(fi).mul(SSPR_MAX_DIST);
+    const prevT = float(0).toVar();
+    const edgeFade = (uv: Vec2Node) =>
+      saturate(min(min(uv.x, oneMinus(uv.x)), min(uv.y, oneMinus(uv.y))).div(SSPR_EDGE));
+    // Muestreo del rayo a distancia `t`: devuelve uv de pantalla, viewZ de la escena y del rayo, y validez.
+    const march = (t: FloatNode) => {
       const P = positionWorld.add(rdir.mul(t));
       const vp = cameraViewMatrix.mul(vec4(P, 1));
       const clip = cameraProjectionMatrix.mul(vp);
       const ndc = clip.xyz.div(clip.w.max(1e-6));
-      // NDC → uv de framebuffer (v hacia ABAJO — la convención de screenUV/viewportTexture).
       const uvS = vec2(ndc.x.mul(0.5).add(0.5), float(0.5).sub(ndc.y.mul(0.5)));
-      const uvC = vec2(saturate(uvS.x), saturate(uvS.y)); // clamp: el sample fuera de pantalla no cuenta (valid=0)
-      // Sample de depth SIN condicional (flujo uniforme) + veredicto por ARITMÉTICA.
+      const uvC = vec2(saturate(uvS.x), saturate(uvS.y));
       const sceneZ = perspectiveDepthToViewZ(viewportDepthTexture(uvC), cameraNear, cameraFar);
-      const rayZ = vp.z;
       const valid = step(float(1e-4), clip.w)
         .mul(step(float(0), uvS.x))
         .mul(step(uvS.x, float(1)))
         .mul(step(float(0), uvS.y))
         .mul(step(uvS.y, float(1)));
-      // viewZ NEGATIVO hacia adelante (la ruta verificada del agua): ¿este punto quedó DETRÁS de lo visto?
-      const behindNow = valid.mul(step(rayZ, sceneZ.sub(SSPR_BIAS)));
+      return { uvS, sceneZ: sceneZ as unknown as FloatNode, rayZ: vp.z as unknown as FloatNode, valid };
+    };
+    Loop({ start: 1, end: SSPR_STEPS, condition: '<=' }, ({ i }) => {
+      // Paso CUADRÁTICO (denso cerca, laxo lejos) con el offset de dither restado por píxel.
+      const fi = float(i as unknown as FloatNode).sub(dither).div(SSPR_STEPS).max(0);
+      const t = fi.mul(fi).mul(SSPR_MAX_DIST);
+      const m = march(t as unknown as FloatNode);
+      // viewZ NEGATIVO hacia adelante: ¿este punto quedó DETRÁS de lo visto?
+      const behindNow = m.valid.mul(step(m.rayZ, m.sceneZ.sub(SSPR_BIAS)));
       If(behindNow.greaterThan(0.5).and(prevBehind.equal(0)).and(hasHit.equal(0)), () => {
-        hitUv.assign(uvS);
+        hitUv.assign(m.uvS);
         hasHit.assign(1);
-        // Fade hacia el borde de pantalla: los agujeros del método mueren suaves, sin corte duro.
-        hitEdge.assign(saturate(min(min(uvS.x, oneMinus(uvS.x)), min(uvS.y, oneMinus(uvS.y))).div(SSPR_EDGE)));
+        hitEdge.assign(edgeFade(m.uvS as unknown as Vec2Node));
+        tLo.assign(prevT); // bracket: el cruce está entre el paso anterior (delante) y este (detrás)
+        tHi.assign(t);
       });
       prevBehind.assign(behindNow);
+      prevT.assign(t);
     });
+    // ⭐ D151 BINARY-SEARCH: bisecta el bracket [tLo,tHi] para clavar la intersección (nitidez del contacto
+    // lejano; el paso cuadrático deja ~4 m entre las dos últimas muestras). Siempre corre (uniforme); si no
+    // hubo golpe, su resultado se descarta por `hasHit`. Cada iter mueve el bracket por ARITMÉTICA (mix).
+    Loop({ start: 0, end: SSPR_REFINE, condition: '<' }, () => {
+      const tMid = tLo.add(tHi).mul(0.5);
+      const m = march(tMid as unknown as FloatNode);
+      const behind = m.valid.mul(step(m.rayZ, m.sceneZ.sub(SSPR_BIAS)));
+      tHi.assign(mix(tHi, tMid, behind)); // detrás → acerca el techo; delante → mantiene
+      tLo.assign(mix(tMid, tLo, behind)); // detrás → mantiene; delante → sube el piso
+      hitUv.assign(mix(hitUv, m.uvS, behind));
+      hitEdge.assign(mix(hitEdge, edgeFade(m.uvS as unknown as Vec2Node), behind));
+    });
+    // ⭐ D151 CAP DE GROSOR: en el punto aceptado, si el hueco tras la superficie excede SSPR_THICK, el rayo
+    // pasó DETRÁS de una silueta de primer plano (tronco/loma) = golpe falso «estela» → se rechaza (miss→cielo).
+    const fin = march(tHi as unknown as FloatNode);
+    const thickOk = step(fin.sceneZ.sub(fin.rayZ), float(SSPR_THICK)); // hueco = sceneZ − rayZ (viewZ neg) ≤ grosor
+    hasHit.assign(hasHit.mul(thickOk));
     // ── MISS = CIELO (fix del «se ve desactivado»): el reflejo dominante de un lago ES el cielo, y el
     // domo SÍ está en el buffer de opacos — en vez de caer al bajío, el rayo sin golpe muestrea lo que
     // ve a su distancia máxima (cielo, o colinas más allá del alcance). Igual que el planar (D123:

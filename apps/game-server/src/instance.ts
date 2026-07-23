@@ -176,6 +176,7 @@ export class Instance {
       const pvy = rt.state.vy;
       const pground = rt.state.grounded;
       const pswim = rt.state.swimming;
+      const pjumpHeld = rt.state.jumpHeld; // D151: jumpHeld SÍ cambia en suelo (soltar Espacio quieto)
       this.scratch.x = rt.state.x;
       this.scratch.z = rt.state.z;
       this.scratch.vx = rt.state.vx;
@@ -222,6 +223,9 @@ export class Instance {
         // Dirty ACUMULA hasta el próximo DELTA difundido (clearDirty) — con catch-up de varios steps
         // por difusión, un cambio en el step 1 no se pierde si el step 2 quedó quieto. (airTime/
         // jumpBuffer no se comparan: solo cambian en el aire, y en el aire y/vy cambian sí o sí.)
+        // ⭐ D151 (bug del delta-skip): jumpHeld SÍ debe compararse — soltar Espacio estando quieto y
+        // aterrizado lo cambia true→false SIN tocar ningún otro campo → sin esto el DELTA se saltaba y
+        // `serverSelf.jumpHeld` quedaba rancio en el cliente (el flanco de un re-salto no se predecía).
         rt.dirty =
           rt.dirty ||
           rt.state.x !== px ||
@@ -232,7 +236,8 @@ export class Instance {
           rt.state.vz !== pvz ||
           rt.state.vy !== pvy ||
           rt.state.grounded !== pground ||
-          rt.state.swimming !== pswim;
+          rt.state.swimming !== pswim ||
+          rt.state.jumpHeld !== pjumpHeld;
       }
     }
     // Historial de lag comp (D148): UNA posición por tick y por entidad, DESPUÉS de simular (el
@@ -264,7 +269,13 @@ export class Instance {
     if (!rt) return;
     if (msg.seq <= rt.lastSeq || msg.seq <= rt.maxQueuedSeq || rt.inputs.length >= MAX_QUEUED_INPUTS) return;
     const dt = Math.min(MAX_INPUT_DT_S, Math.max(0, msg.dtMs / 1000));
-    const yaw = Math.atan2(Math.sin(msg.yaw), Math.cos(msg.yaw));
+    // ⭐ D151 (determinismo bit a bit): el cliente YA envía el yaw normalizado a (-π, π] y ese MISMO
+    // valor vive en su `pending` para el replay. Si cae en rango se PASA TAL CUAL → server y cliente
+    // hacen sin/cos del número idéntico (sin el round-trip de atan2 que divergía ~1 ulp). Solo un yaw
+    // FUERA de rango (cliente viejo o tramposo) se normaliza como guard anti-trompo — ese cliente
+    // divergiría, pero el server es la autoridad. `PI + 1e-6` de holgura para el borde exacto ±π.
+    const raw = msg.yaw;
+    const yaw = raw >= -Math.PI - 1e-6 && raw <= Math.PI + 1e-6 ? raw : Math.atan2(Math.sin(raw), Math.cos(raw));
     rt.maxQueuedSeq = msg.seq;
     rt.inputs.push({ seq: msg.seq, f: msg.f, r: msg.r, yaw, dt, sprint: msg.sprint, jump: msg.jump });
   }

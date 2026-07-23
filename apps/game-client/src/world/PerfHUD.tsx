@@ -6,6 +6,7 @@ import { biomeTracker } from './biomeTracker';
 import { swimDebug } from './swimDebug';
 import { scatterDebug } from './scatter/scatterDebug';
 import { getNetClient } from '../net/useNet';
+import { genPool } from './chunks/genPool';
 
 /** Nombre visible de la estación (los ids viven sin tilde: 'otono'). */
 const SEASON_LABEL: Record<string, string> = {
@@ -126,6 +127,13 @@ export default function PerfHUD() {
         label="red"
         value={`${getNetClient().transport} · interp ${getNetClient().interpolationDelayMs.toFixed(0)} ms`}
         color={getNetClient().transport === 'rtc' ? C_OK : C_WARN}
+      />
+      {/* Estado del pool de generación (D151): 'workers' = OK; 'broken'/'sync' = generando en el hilo
+          principal (hitches sin señal, por eso se muestra). `pending` = jobs de terreno/scatter/pasto en vuelo. */}
+      <Row
+        label="gen"
+        value={`${genPool.status.mode} · ${genPool.status.pending} en vuelo`}
+        color={genPool.status.mode === 'workers' ? C_OK : C_WARN}
       />
       {/* DEBUG del NADO / CÁMARA SUBMARINA (P3) — instrumento OBSERVABLE (D114): dice qué CREE el runtime,
           para no diagnosticar a ciegas. Se retira cuando el nado esté confirmado por los ojos de Carlos. */}

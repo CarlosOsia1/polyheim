@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { type RGB } from '@polyheim/atmosphere';
 import { CHUNK_SIZE } from '@polyheim/terrain';
 import { createGrassMaterial } from '../scatter/scatterMaterial';
-import { placeGrassInto, type GrassBlade } from './grassPlacement';
+import { type GrassBlade } from './grassPlacement';
+import { genPool } from './genPool';
 
 /**
  * WorldGrassManager (S4.2-H4b · reescrito S5 a STREAMING INCREMENTAL, D112) — el CÉSPED del mundo entero:
@@ -42,6 +43,11 @@ export class WorldGrassManager {
   private seed: number;
   private centerX = 0;
   private centerZ = 0;
+  /** Chunks cuya siembra corre en un worker (D151): no re-despachar mientras llega. */
+  private readonly inflight = new Set<string>();
+  /** Época de mundo (D151): sube al cambiar semilla/dispose — invalida siembras en vuelo. */
+  private epoch = 0;
+  private disposed = false;
   private readonly _m = new THREE.Matrix4();
   private readonly _p = new THREE.Vector3();
   private readonly _q = new THREE.Quaternion();
@@ -148,9 +154,35 @@ export class WorldGrassManager {
     this.mesh.setMatrixAt(i, this._m.compose(this._p, this._q, this._s));
   }
 
+  /**
+   * Carga el chunk `key` (D151): la SIEMBRA (muestreo de altura por brizna) va al pool de workers si hay
+   * (async → `commitChunk` al llegar, con descartes); inline si no (tests/fallback: síncrono como antes,
+   * bit-idéntico por determinismo). La escritura de instancias siempre queda en el hilo principal.
+   */
   private loadChunk(key: string, cx: number, cz: number): boolean {
-    const blades: GrassBlade[] = [];
-    placeGrassInto(blades, this.seed, cx, cz);
+    const res = genPool.requestGrass(this.seed, cx, cz);
+    if (res instanceof Promise) {
+      this.inflight.add(key);
+      const epoch = this.epoch;
+      void res.then((blades) => {
+        this.inflight.delete(key);
+        if (this.disposed || epoch !== this.epoch || this.loaded.has(key)) return;
+        // ¿Sigue en radio KEEP? (el jugador pudo alejarse mientras el worker sembraba)
+        const pcx = Math.floor(this.centerX / CHUNK_SIZE);
+        const pcz = Math.floor(this.centerZ / CHUNK_SIZE);
+        if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > KEEP_RADIUS) return;
+        if (this.commitChunk(key, blades)) {
+          this.mesh.instanceMatrix.needsUpdate = true;
+          this.originAttr.needsUpdate = true;
+        }
+      });
+      return false; // el commit (y su needsUpdate) llega después, en el `.then`
+    }
+    return this.commitChunk(key, res); // fallback síncrono: tocó la GPU en este frame
+  }
+
+  /** Reserva rango y escribe las briznas YA sembradas. Devuelve true si tocó la GPU. */
+  private commitChunk(key: string, blades: GrassBlade[]): boolean {
     if (blades.length === 0) {
       this.loaded.set(key, { start: 0, len: 0 });
       return false;
@@ -201,6 +233,8 @@ export class WorldGrassManager {
 
     if (seed !== this.seed) {
       this.seed = seed;
+      this.epoch++; // D151: siembras en vuelo del mundo viejo → descartadas al llegar
+      this.inflight.clear();
       for (const key of [...this.loaded.keys()]) this.unloadChunk(key);
       this.mesh.instanceMatrix.needsUpdate = true;
     }
@@ -220,7 +254,7 @@ export class WorldGrassManager {
         const cx = pcx + dx;
         const cz = pcz + dz;
         const key = `${cx},${cz}`;
-        if (this.loaded.has(key)) continue;
+        if (this.loaded.has(key) || this.inflight.has(key)) continue;
         pending.push({ cx, cz, key, dist: this.keyDist(cx, cz) });
       }
     }
@@ -241,6 +275,9 @@ export class WorldGrassManager {
   }
 
   dispose(): void {
+    this.disposed = true; // D151: siembras en vuelo no deben escribir sobre un mesh dispuesto
+    this.epoch++;
+    this.inflight.clear();
     this.group.remove(this.mesh);
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();

@@ -5,6 +5,7 @@
  */
 import './rateLimit.test';
 import './instance.test';
+import './handlers.test';
 import './weather.test';
 import './metrics.test';
 import './http.test';

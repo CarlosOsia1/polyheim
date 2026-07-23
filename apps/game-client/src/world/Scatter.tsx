@@ -88,7 +88,8 @@ export default function Scatter() {
     rockTintTex.minFilter = THREE.NearestFilter;
     const rockMat = createRockMaterial({
       tintTex: rockTintTex,
-      capacity: w,
+      tintW: w, // textura 1×w del claro (D151): tintH=1 → tintUV equivale al 1D de antes
+      tintH: 1,
       fadeStart: ROCK_FADE_START,
       fadeEnd: ROCK_FADE_END,
     });

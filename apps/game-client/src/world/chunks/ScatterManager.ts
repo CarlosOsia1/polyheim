@@ -32,7 +32,20 @@ import { SPECIES, type SpeciesDef } from './scatterSpecies';
  * estación (raro). Las rocas parten de su piedra mezclada con el suelo de la estación.
  */
 
-const CAPACITY = 4096;
+/**
+ * Capacidad por pool (D151 — fix del bug de árboles invisibles-pero-sólidos): la COTA DURA de
+ * instancias simultáneas de UNA especie es CHUNK_CELLS (64: una por celda de 8 m) × máx. chunks
+ * cargados (keepRadius=6 → 13²=169) = 10 816. Con CAPACITY por encima de esa cota, `allocRange`
+ * NUNCA desborda → el render jamás deja de dibujar lo que la colisión sí conserva (invariante
+ * SAGRADO D143: «todos ven lo mismo; los árboles tienen colisión»). Antes 4096 < 10 816 → en
+ * alto/ultra sobre bosque denso se caían instancias del InstancedMesh pero la colisión seguía →
+ * pared invisible. 12288 = 2048×6 (ver TINT_W/TINT_H): >cota, con margen.
+ */
+const CAPACITY = 12288;
+/** Textura de tinte 2D: ancho SEGURO (≤8192 px, límite de GPUs G4) × alto = capacidad/ancho. El índice
+ *  lineal de la instancia mapea row-major a (i%TINT_W, i/TINT_W); el material muestrea con `tintUV`. */
+const TINT_W = 2048;
+const TINT_H = CAPACITY / TINT_W; // 6
 // Umbral de detalle COMPARTIDO con el agua (lod.ts, D137) y GOBERNADO por el jugador (menú Escape, D142):
 // el fade va en UNIFORMS vivos (el slider lo mueve sin rebuild) y los RADIOS de streaming se DERIVAN de la
 // distancia en cada update (más detalle ⇒ cargar chunks más lejos; a 165 m da el 3/4 histórico).
@@ -141,18 +154,21 @@ export class ScatterManager {
     const seedAttr = new THREE.InstancedBufferAttribute(seedData, 1);
     geo.setAttribute('instSeed', seedAttr);
 
+    // Textura de tinte 2D (D151): row-major TINT_W×TINT_H; `tintData[i*4..]` es el píxel de la instancia
+    // `i` porque el índice lineal row-major coincide con `i`. El material la muestrea con `tintUV`.
     const tintData = new Float32Array(CAPACITY * 4);
-    const tintTex = new THREE.DataTexture(tintData, CAPACITY, 1, THREE.RGBAFormat, THREE.FloatType);
+    const tintTex = new THREE.DataTexture(tintData, TINT_W, TINT_H, THREE.RGBAFormat, THREE.FloatType);
     tintTex.magFilter = THREE.NearestFilter;
     tintTex.minFilter = THREE.NearestFilter;
 
     // Material desde la FÁBRICA ÚNICA (color + viento + oclusión/dither + fade DH): la MISMA que el claro.
     const isRock = def.family === 'rock';
     const mat = isRock
-      ? createRockMaterial({ tintTex, capacity: CAPACITY, fadeStart: FADE_START, fadeEnd: FADE_END })
+      ? createRockMaterial({ tintTex, tintW: TINT_W, tintH: TINT_H, fadeStart: FADE_START, fadeEnd: FADE_END })
       : createFoliageMaterial({
           tintTex,
-          capacity: CAPACITY,
+          tintW: TINT_W,
+          tintH: TINT_H,
           phaseMode: 'origin',
           canopyRadius: def.canopyRadius,
           fadeStart: FADE_START,
