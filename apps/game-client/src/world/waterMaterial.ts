@@ -43,10 +43,27 @@ import {
 } from 'three/tsl';
 import type { FloatNode, Vec2Node, Vec3Node } from './scatter/nodeTypes';
 import { uDetailFadeStart, uDetailFadeEnd } from './lod';
+import { getSettings, subscribeSettings } from '../settings/settingsStore';
 
 // Umbral de detalle VIVO (D142): uniforms compartidos de lod.ts — el slider del menú los mueve sin rebuild.
 const lodStart = uDetailFadeStart as unknown as FloatNode;
 const lodEnd = uDetailFadeEnd as unknown as FloatNode;
+
+// ⭐ FIN DEL AGUA DE RÍOS POR PÍXEL (D144, fix de los «cortes bruscos + pedazo faltante» que reportó Carlos):
+// el agua de río FUNDE su opacidad a 0 en la banda [alcance−40, alcance] midiendo la distancia REAL de cada
+// fragmento → el río termina en un arco de distancia exacta (como el fade de los árboles), NO en el borde duro
+// de un tile de 192 m. (El bug D135: el culling por-tile apagaba tiles ENTEROS — línea recta — y la prueba con
+// esferas envolventes era inconsistente: un tile chico cercano se culleaba mientras uno grande lejano pasaba
+// por su radio → hueco en el medio. El culling por tile SIGUE, pero ahora solo apaga píxeles ya invisibles.)
+// Uniforms VIVOS (slider «alcance del agua de ríos» del menú). Solo materiales con `opts.viewFade` (el río;
+// los lagos son finitos y no lo necesitan).
+const RIVER_VIEW_FADE_BAND = 40;
+const uRiverViewEnd = uniform(getSettings().riverWaterDistance);
+const uRiverViewStart = uniform(getSettings().riverWaterDistance - RIVER_VIEW_FADE_BAND);
+subscribeSettings(() => {
+  uRiverViewEnd.value = getSettings().riverWaterDistance;
+  uRiverViewStart.value = uRiverViewEnd.value - RIVER_VIEW_FADE_BAND;
+});
 
 /**
  * Material del AGUA LOW-POLY (S5 — REBUILD #2, clon del asset «Low Poly Water | 100% GPU» de Unity que eligió
@@ -258,6 +275,10 @@ export type WaterMaterialOpts = {
   /** Destellos (glint del sol + sparkle + sendero lunar): 4-5 ruidos por píxel. El material LEJANO (D140) los
    *  compila fuera (a >165 m el D137 ya los funde a 0 — quitarlos no cambia un píxel). */
   glints?: boolean;
+  /** ⭐ D144 (solo RÍOS): FIN DEL AGUA POR PÍXEL — funde la opacidad a 0 en [alcance−40, alcance] con la
+   *  distancia REAL del fragmento (uniforms vivos del slider). El río termina en un arco de distancia exacta,
+   *  no en el borde duro de un tile. OPT-IN (los lagos son finitos y no lo necesitan). */
+  viewFade?: boolean;
 };
 
 /** `reflectRes` (D128, P-A6): escala del render target del reflejo (× drawingBuffer). Default = lagos (0.75,
@@ -293,6 +314,7 @@ export function createWaterMaterial(
   const fFoam = opts?.foam !== false;
   const fGlints = opts?.glints !== false;
   const fRefr = opts?.refraction === true; // ⚠️ OPT-IN (los demás son opt-out): gráficos altos, D142
+  const fViewFade = opts?.viewFade === true; // ⚠️ OPT-IN: solo los materiales del RÍO (D144)
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
   // mi useFrame) → las olas/espuma/glint se mueven SIEMPRE, inmune a cualquier problema del update de uniforms.
   const rWaterU = uniform(rWater);
@@ -708,7 +730,15 @@ export function createWaterMaterial(
 
   // `frontFacing` = se mira la cara de ARRIBA (fuera del agua) → receta completa; si no, el techo de agua.
   mat.colorNode = frontFacing.select(aboveCol, belowCol);
-  mat.opacityNode = clip;
+  // D144: el RÍO además funde su opacidad a 0 hacia el ALCANCE (per-pixel, uniforms vivos del slider) — el
+  // culling por tile queda solo como ahorro (apaga tiles cuyos píxeles ya serían invisibles).
+  mat.opacityNode = fViewFade
+    ? clip.mul(
+        oneMinus(
+          smoothstep(uRiverViewStart as unknown as FloatNode, uRiverViewEnd as unknown as FloatNode, fragDist),
+        ),
+      )
+    : clip;
 
   return {
     material: mat,

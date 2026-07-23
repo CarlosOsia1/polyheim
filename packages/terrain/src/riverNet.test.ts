@@ -143,6 +143,7 @@ test('red de ríos: fingerprint DORADO (bit a bit C=S; se rompe a propósito si 
   assert.equal(a, b, 'determinista: dos cómputos dan el MISMO fingerprint');
   // Golden dorado bit-exacto del trazado. Un cambio en umbral/receptor/Chaikin/ancho/nivel lo rompe A PROPÓSITO:
   // re-medir y re-bendecir (mismo guardián que el fingerprint del drenaje y del agua).
+  // D144 v4: el cierre redondo de extremos vive SOLO en el render → la generación no cambió; golden ORIGINAL.
   assert.equal(a, 15840952.117121076, `river-net fp=${a}`);
   assert.equal(riverNet(SEED).segCount, 10799, 'nº dorado de segmentos de la red (Chaikin 3, nivel pegado al terreno, D125)');
 });

@@ -198,5 +198,7 @@ test('ríos por DRENAJE (D125): existen, son VENAS (no un mar), con cauce, y DET
   assert.equal(a.fp, b.fp, 'DETERMINISTA: dos barridos dan el MISMO fingerprint (cliente=servidor)');
   // Golden bit-exacto de la generación de ríos por DRENAJE: un cambio en umbral/trazado/suavizado/ancho/tallado lo
   // rompe a PROPÓSITO (el guardián C=S del río). Alineado con el fingerprint de `riverNet.test.ts`.
+  // D144 v4: el cierre redondo de extremos vive SOLO en el render (la cinta se extiende recto y el cuenco del
+  // valle recorta la orilla) → la GENERACIÓN no cambió y este golden es el ORIGINAL.
   assert.equal(a.fp, 6139.107467229662, `river fp=${a.fp}`);
 });

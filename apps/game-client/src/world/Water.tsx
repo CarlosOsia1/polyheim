@@ -403,6 +403,38 @@ function buildRiverCorridorTiles(
         wlevel: ch.wlevel[k - 1]!,
       });
     }
+    // ⭐ CIERRE REDONDO (D144 v4, dirección de Carlos: «que venga recto y termine en una curva, a la misma
+    // altura consistente con el valle»): en los extremos ROMOS (nacimiento indeg=0 · final sin confluencia) la
+    // cinta se EXTIENDE recto, a NIVEL CONSTANTE (la lámina del extremo, sin rampa), más allá del último
+    // vértice. El CUENCO con el que el valle se CIERRA (el dip decae radialmente tras el último segmento)
+    // recorta la orilla en CURVA vía el depth-clip — la misma mecánica de la orilla de los lagos. El largo
+    // cubre el radio del cuenco (semiancho + pie del valle) + la cola del smin (k/pendiente ≈ 15 m).
+    const extendEnd = (start: boolean): void => {
+      const p0 = dense[start ? 0 : dense.length - 1]!;
+      const p1 = dense[start ? 1 : dense.length - 2]!;
+      let dx = p0.x - p1.x;
+      let dz = p0.z - p1.z;
+      const l = Math.sqrt(dx * dx + dz * dz);
+      if (l < 1e-6) return;
+      dx /= l;
+      dz /= l;
+      const extLen = p0.half + RIVER_MESH_MARGIN + 18;
+      const steps = Math.ceil(extLen / RIVER_MESH_STEP);
+      for (let s = 1; s <= steps; s++) {
+        const q = {
+          x: p0.x + dx * s * RIVER_MESH_STEP,
+          z: p0.z + dz * s * RIVER_MESH_STEP,
+          half: p0.half,
+          level: p0.level,
+          wlevel: p0.wlevel, // PLANA: el nivel del extremo, consistente con el valle (sin hundirse)
+        };
+        if (start) dense.unshift(q); // s creciente → el más lejano queda de primero (orden de la cinta)
+        else dense.push(q);
+      }
+    };
+    if (ch.startsAtSource) extendEnd(true);
+    if (!ch.endsInConfluence) extendEnd(false);
+
     const D = dense.length;
     if (D < 2) continue;
 
@@ -631,13 +663,14 @@ function RiverWater() {
       1e5,
       1e5,
       waterReflections ? RIVER_REFLECT_RES[reflectionQuality] : 0,
-      { waves: waterWaves, foam: waterFoam, refraction: waterRefraction }, // menú de gráficos (D142)
+      // menú de gráficos (D142) + fin del agua por píxel (D144: el río muere en un arco de distancia, no en tiles)
+      { waves: waterWaves, foam: waterFoam, refraction: waterRefraction, viewFade: true },
     );
     // ⭐ MATERIAL BARATO LEJANO (D140) para los tiles GRUESOS (>165 m) — la MAYORÍA del área de río visible.
     // Sin refracción (cero copia/lectura de framebuffer), sin espuma/worley, sin destellos, sin olas, sin
     // reflector: los términos que D137 ya fundía a 0 allá dejan de COMPUTARSE por píxel (el acantilado de
     // ocupación del bisector D139). Conserva depthRead → la orilla sigue tallada por el depth, pixel-perfect.
-    const far = createWaterMaterial(1e5, 1e5, 0, { waves: false, foam: false, glints: false });
+    const far = createWaterMaterial(1e5, 1e5, 0, { waves: false, foam: false, glints: false, viewFade: true });
     // D129: el agua del RÍO escribe depth → los solapes (cinta↔cinta, disco↔cinta) no se PINTAN DOBLE (early-Z:
     // gana el primero/más cercano) — mata los parches claros/oscuros de las confluencias. Bonus: la lluvia ya no
     // se dibuja sobre la lámina desde abajo (artefacto anotado en D122). Los LAGOS conservan depthWrite=false.

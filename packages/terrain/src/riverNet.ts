@@ -43,6 +43,14 @@ export const HALF_MAX = 3;
 export const RIVER_SURFACE_INSET = 0.3;
 /** Radio de influencia del río para las consultas puntuales (m): fuera de esto `nearestRiverAt` devuelve null. */
 export const RIVER_REACH = 48;
+// ⭐ CIERRE REDONDO de extremos (D144 v4, dirección de Carlos: «que venga recto y termine en una curva, a la
+// misma altura consistente con el valle»): la GENERACIÓN no cambia NADA (lámina plana con su fill completo
+// hasta el último vértice — goldens originales intactos). El cierre vive en el RENDER: la cinta se EXTIENDE
+// recto más allá del extremo ROMO a nivel constante, y el CUENCO con el que el valle se cierra (el dip decae
+// radialmente tras el último segmento) recorta la orilla en CURVA vía depth-clip (como la orilla de un lago).
+// `RiverChain.startsAtSource` marca qué arranques son romos (los de confluencia los cubre la unión).
+// (v1 «lift» = sábanas en ladera · v2 «cuña de ancho» = punta afilada · v3 «lámina hundida» = el agua se metía
+// al terreno — las tres rechazadas por los ojos de Carlos.)
 /** Distancia (m) para mezclar el nivel del 2º río más cercano en el eje medial → sin escalón/acantilado entre ríos vecinos. */
 const RIVER_MEDIAL_BLEND = 6;
 
@@ -62,6 +70,9 @@ export type RiverChain = {
    *  tributaria en sus últimos metros → sin solape feo de 3 sábanas en la unión (la cinta del río que CONTINÚA
    *  cubre la junta). Solo afecta la malla visual; física/tallado intactos. */
   endsInConfluence: boolean;
+  /** ¿La cadena ARRANCA en un nacimiento (indeg=0)? (D144 v4): ese extremo es ROMO y el render EXTIENDE la
+   *  cinta recto para que el cuenco del valle recorte la orilla en curva. Los arranques de confluencia no. */
+  startsAtSource: boolean;
 };
 
 /** Muestra puntual del río más cercano en (x,z): distancia al eje, semiancho y cota de LÁMINA de agua AHÍ. */
@@ -87,7 +98,7 @@ export type RiverNet = {
   bHalf: Float64Array;
   aLevel: Float64Array;
   bLevel: Float64Array;
-  /** Lámina de agua por extremo de segmento (D126.8, horneada del piso real + fill) — para la consulta puntual. */
+  /** Lámina de agua por extremo de segmento (D126.8, horneada del piso real + fill×taper D144 v3). */
   aW: Float64Array;
   bW: Float64Array;
   segCount: number;
@@ -174,6 +185,7 @@ export function computeRiverNet(seed: number): RiverNet {
   for (let s = 0; s < size; s++) {
     if (!isRiver[s]) continue;
     if (!(indeg[s] === 0 || indeg[s]! >= 2)) continue; // solo nacimientos y confluencias arrancan cadena
+    const startsAtSource = indeg[s] === 0; // nacimiento → su ARRANQUE es romo y se AFINA (D144)
     // Camina la cadena cruda (centros de celda) desde s hacia el mar.
     const raw: Pt[] = [];
     let c = s;
@@ -217,7 +229,8 @@ export function computeRiverNet(seed: number): RiverNet {
       hs[i] = clamp(HALF_MIN + HALF_K * Math.sqrt(p.flow), HALF_MIN, HALF_MAX);
       ls[i] = heightAt(seed, p.x, p.z) - RIVER_SURFACE_INSET;
     }
-    chains.push({ xs, zs, half: hs, level: ls, wlevel: ws, endsInConfluence });
+
+    chains.push({ xs, zs, half: hs, level: ls, wlevel: ws, endsInConfluence, startsAtSource });
 
     // Aplana a segmentos para el índice/consulta.
     for (let i = 0; i < k - 1; i++) {
@@ -265,7 +278,24 @@ export function computeRiverNet(seed: number): RiverNet {
     }
   }
 
-  const net: RiverNet = { chains, ax, az, bx, bz, aHalf, bHalf, aLevel, bLevel, aW, bW, segCount, buckets, n, cell, half };
+  const net: RiverNet = {
+    chains,
+    ax,
+    az,
+    bx,
+    bz,
+    aHalf,
+    bHalf,
+    aLevel,
+    bLevel,
+    aW,
+    bW,
+    segCount,
+    buckets,
+    n,
+    cell,
+    half,
+  };
 
   // ── HORNEADO de la LÁMINA (D126.8, directiva de Carlos «solo bajar el agua, sin tocar los valles»): por
   // vértice de cadena, lámina = piso REAL del valle tallado en el eje (`riverFloorOn` sobre ESTA red — el
@@ -388,7 +418,7 @@ export function nearestRiverAt(seed: number, x: number, z: number): RiverPoint |
           const dz = z - cz;
           d = Math.sqrt(dx * dx + dz * dz);
           hlfS = net.aHalf[s]! + (net.bHalf[s]! - net.aHalf[s]!) * t;
-          lvlS = net.aW[s]! + (net.bW[s]! - net.aW[s]!) * t; // LÁMINA horneada (D126.8), no la referencia
+          lvlS = net.aW[s]! + (net.bW[s]! - net.aW[s]!) * t; // LÁMINA horneada (D126.8 · fill×taper D144 v3)
           memoD[s] = d;
           memoH[s] = hlfS;
           memoL[s] = lvlS;
@@ -565,6 +595,7 @@ function riverFloorOn(net: RiverNet, x: number, z: number): number | null {
           } else {
             const halfS = net.aHalf[s]! + (net.bHalf[s]! - net.aHalf[s]!) * t;
             const levelS = net.aLevel[s]! + (net.bLevel[s]! - net.aLevel[s]!) * t;
+            // (D144 v2: el tallado del valle NO se toca — el cap redondo vive SOLO en el ancho del agua.)
             designed = levelS + riverDip(d, halfS);
             memo[s] = designed;
           }
