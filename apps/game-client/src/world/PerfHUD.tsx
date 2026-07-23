@@ -144,6 +144,8 @@ export default function PerfHUD() {
         color={swimDebug.submerged ? C_WARN : C_OK}
       />
       <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · [ ] hora · p pausa · 0 real · 9 fade · l líneas río</div>
+      {/* Toggles del agua (D139/D141): espuma = toggle OFICIAL (off por defecto); 4/5/7 = diagnóstico. */}
+      <div style={{ opacity: 0.65 }}>agua: 4 todo · 5 olas · 7 depth · 8 espuma (off x defecto)</div>
     </div>
   );
 }

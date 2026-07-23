@@ -31,17 +31,15 @@ import {
   frontFacing,
   positionLocal,
   positionWorld,
-  screenUV,
-  viewportSharedTexture,
   viewportDepthTexture,
   perspectiveDepthToViewZ,
   depth,
-  linearDepth,
   time,
   attribute,
   reflector,
 } from 'three/tsl';
 import type { FloatNode, Vec2Node, Vec3Node } from './scatter/nodeTypes';
+import { DETAIL_FADE_START, DETAIL_FADE_END } from './lod';
 
 /**
  * Material del AGUA LOW-POLY (S5 — REBUILD #2, clon del asset «Low Poly Water | 100% GPU» de Unity que eligió
@@ -64,7 +62,9 @@ import type { FloatNode, Vec2Node, Vec3Node } from './scatter/nodeTypes';
  * Material UNLIT (`MeshBasicNodeMaterial`): el color sale del gradiente de profundidad + la escena refractada
  * (que ya trae la luz), NO de la iluminación directa → no se enturbia de noche. Receta:
  *   PROFUNDIDAD en METROS: waterMeters = fragViewZ − sceneViewZ (ruta viewZ verificada).
- *   REFRACCIÓN: `viewportSharedTexture(uv)` (escena opaca ya pintada, UV desplazada por la ola) → se ve el fondo.
+ *   REFRACCIÓN: ⛔ QUITADA AL 100 % (D141, decisión de Carlos tras el bisector D139/D140): la copia+lectura del
+ *   framebuffer (`viewportSharedTexture`) era el peso nº 1 del acantilado de ocupación (−~30 fps). El «fondo»
+ *   es ahora el color de agua del bioma. (Si se quisiera re-ver el fondo: alpha real, sin framebuffer — anotado.)
  *   FOAM DE INTERSECCIÓN (Roystan): línea blanca donde waterMeters→0 = orilla real Y contorno de cada roca.
  *   COLOR por profundidad (cian somero → teal hondo, teñido por BIOMA+ESTACIÓN D117) + olas calmas.
  */
@@ -113,8 +113,6 @@ const SURFACE_OPACITY = 0.99;
 const GRAZE_VEIL = 0.7; //  0 = sin velado por ángulo · 1 = velado pleno por camino óptico
 const GRAZE_FLOOR = 0.2; // piso del cos (evita opacidad infinita exacta al rasante); ↓ = vela más agresivo al rasante
 
-// ── Refracción ──
-const REFRACT_STR = 0.03; // desplazamiento en UV de pantalla por la normal de ola (0.02–0.05)
 
 // ── Espuma de intersección CELULAR (banda de orilla por PROFUNDIDAD + burbujas WORLEY). El confinamiento lo hace
 // la banda de orilla (`shoreProx`, va a 0 en agua honda → CERO espuma en el centro, invariante FOAM_NOISE/2 <
@@ -154,9 +152,15 @@ const FRESNEL_STR = 0.35; // «sheen» al rasante: cuánto se ACLARA el borde de
 // sintetiza aparte como moonglade). El CIELO (domo) SÍ se refleja ahora (D123 REABRE la cláusula «el agua no refleja
 // el cielo» de D117: da qué reflejar día y noche). Ponderada por Fresnel: al rasante refleja el entorno, ~0 desde arriba.
 const REFLECT_STRENGTH = 0.9; //   cuánto pesa el reflejo al rasante (0 = sin reflejo · 1 = espejo pleno al rasante)
-const REFLECT_DISTORT = 0.03; //   cuánto ondula el reflejo con la normal de ola (≈ REFRACT_STR)
+const REFLECT_DISTORT = 0.03; //   cuánto ondula el reflejo con la normal de ola (0.02–0.05)
 const REFLECT_BIOME_TINT = 0.3; // cuánto TIÑE el reflejo hacia el color del agua del bioma (0 = espejo puro · 1 = teñido)
 const REFLECT_RES = 0.75; //       resolución del render de reflexión (× drawingBuffer) — nítido (0.4 se veía pixelado)
+// ⭐ ALCANCE PROPIO DEL REFLEJO PLANAR (D138, experimento de fps de Carlos: «podemos poner esto a solo 50 m a ver
+// qué pasa»): el reflejo se funde 30→50 m — MUCHO más corto que el resto del detalle (165 m, lod.ts) — y más allá
+// de WATER_REFLECT_MAX_DIST el reflector NO re-renderiza la escena (Water.tsx gatea con este mismo número: el
+// fundido llega a 0 EXACTO en el gate → el RT congelado jamás se ve). Revertir = igualar ambos a DETAIL_FADE_*.
+export const WATER_REFLECT_FADE_START = 30;
+export const WATER_REFLECT_MAX_DIST = 50;
 /** CÁMARA SUBMARINA (P3): oscurecimiento del TECHO visto desde dentro. Con nuestra cámara la lámina es 100 %
  *  REFLEXIÓN INTERNA TOTAL (ver `belowCol`): un ESPEJO oscuro del agua honda, NO una ventana al cielo. Perilla:
  *  cuánto «grita» la superficie desde abajo (↑ más clara/presente · ↓ más oscura). */
@@ -228,10 +232,29 @@ const SPARKLE_CUTOFF = 1.05;
  *   del grid (zona de fundido al terreno natural, fuera de la cuenca contenida). NO define la orilla (eso lo
  *   hace el depth); solo acota el disco muy por fuera de la orilla real. Pasar `lake.rRim`.
  */
+/** Flags del BISECTOR DEL AGUA (D139, `waterDev.ts` — instrumento temporal): una feature apagada NO se conecta
+ *  al grafo de nodos → NO se compila (cero lecturas de framebuffer/depth y cero ALU — lo que un uniform en 0 no
+ *  logra). Default: todo ON (producción). */
+export type WaterMaterialOpts = {
+  waves?: boolean;
+  depthRead?: boolean;
+  /** Espuma celular. ⭐ D141: APAGADA POR DEFECTO en producción (decisión de Carlos — la enciende la tecla `8`,
+   *  `waterDev.foam`): 2 worley + 2 warp por píxel era el otro gran peso del acantilado de ocupación (D140). */
+  foam?: boolean;
+  /** Destellos (glint del sol + sparkle + sendero lunar): 4-5 ruidos por píxel. El material LEJANO (D140) los
+   *  compila fuera (a >165 m el D137 ya los funde a 0 — quitarlos no cambia un píxel). */
+  glints?: boolean;
+};
+
 /** `reflectRes` (D128, P-A6): escala del render target del reflejo (× drawingBuffer). Default = lagos (0.75,
  *  nítido de cerca). Los RÍOS pasan una MÁS BAJA: su cinta cruza TODO el mapa (jamás se culléa → su reflector
  *  re-renderiza la escena CADA frame) y se mira a distancia/rasante con olas → la nitidez no se aprecia. */
-export function createWaterMaterial(rWater: number, rClip: number, reflectRes: number = REFLECT_RES): {
+export function createWaterMaterial(
+  rWater: number,
+  rClip: number,
+  reflectRes: number = REFLECT_RES,
+  opts?: WaterMaterialOpts,
+): {
   material: MeshBasicNodeMaterial;
   tick: (
     sunDir?: THREE.Vector3,
@@ -244,7 +267,17 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   setSeason: (tintLinear: THREE.Color, strength: number) => void;
   /** Water.tsx ancla su `.target` al nivel del lago y lo dispose. `null` = reflejo APAGADO (reflectRes ≤ 0, D131). */
   reflector: ReturnType<typeof reflector> | null;
+  /** ⭐ D137: gate del RE-RENDER del reflejo. `false` = el reflector NO re-renderiza la escena (su updateBefore
+   *  retorna temprano; el RT queda congelado/negro). Water.tsx lo apaga cuando el cuerpo de agua entero está más
+   *  allá de DETAIL_FADE_END: ahí el término de reflejo del shader ya pesa 0 (lodFrag) → el RT viejo jamás se ve.
+   *  Es EL costo dominante del agua (D134: re-render de escena por frame y por reflector). */
+  setReflectorActive: (on: boolean) => void;
 } {
+  // BISECTOR DEL AGUA (D139): features apagadas no se conectan al grafo → no se compilan. Default todo ON.
+  const fWaves = opts?.waves !== false;
+  const fDepth = opts?.depthRead !== false;
+  const fFoam = opts?.foam !== false;
+  const fGlints = opts?.glints !== false;
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
   // mi useFrame) → las olas/espuma/glint se mueven SIEMPRE, inmune a cualquier problema del update de uniforms.
   const rWaterU = uniform(rWater);
@@ -289,6 +322,10 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   // ⭐ S7 (D123): el MISMO monkey-patch oculta además SOL/halo/LUNA/estrellas (marcados `hideFromReflection` en
   // SunMoon/Starfield) → el reflejo lleva CIELO + terreno, sin los astros (mata el overdraw del sol; la luna se
   // sintetiza como moonglade). El domo NO se marca → el cielo sí se refleja.
+  // ⭐ D137: gate de ACTIVIDAD del reflector (set por Water.tsx según la distancia del cuerpo de agua a la
+  // cámara). Inactivo → updateBefore retorna temprano (misma convención `false` del guard `bounces` del propio
+  // ReflectorNode) → CERO re-render de escena para ese reflejo. El shader ya fundió el reflejo a 0 a esa distancia.
+  let reflectorActive = true;
   if (refl !== null) {
     const base = refl.reflector as unknown as {
       updateBefore: (frame: { scene: THREE.Scene }) => unknown;
@@ -296,6 +333,7 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
     const orig = base.updateBefore.bind(base);
     const hidden: THREE.Object3D[] = [];
     base.updateBefore = (frame) => {
+      if (!reflectorActive) return false; // D137: cuerpo lejano → sin re-render (el RT congelado pesa 0 en shader)
       hidden.length = 0;
       frame.scene.traverse((o) => {
         if ((o.userData.isWaterSurface === true || o.userData.hideFromReflection === true) && o.visible) {
@@ -333,23 +371,37 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   let dispX = float(0) as unknown as FloatNode;
   let dispZ = float(0) as unknown as FloatNode;
   let waveY = float(0) as unknown as FloatNode;
-  for (const wv of WAVES) {
-    const w = (2 * Math.PI) / wv.lambda;
-    const a = wv.amp * WAVE_SCALE;
-    const q = STEEP / (w * a * WAVES.length);
-    const phase = px
-      .mul(wv.dx * w)
-      .add(pz.mul(wv.dz * w))
-      .add(time.mul(wv.speed * w));
-    dispX = dispX.add(cos(phase).mul(q * a * wv.dx));
-    dispZ = dispZ.add(cos(phase).mul(q * a * wv.dz));
-    waveY = waveY.add(sin(phase).mul(a));
+  // BISECTOR (D139): sin olas no se emite `positionNode` (vertex plano, cero Gerstner) y `waveY` queda 0.
+  if (fWaves) {
+    for (const wv of WAVES) {
+      const w = (2 * Math.PI) / wv.lambda;
+      const a = wv.amp * WAVE_SCALE;
+      const q = STEEP / (w * a * WAVES.length);
+      const phase = px
+        .mul(wv.dx * w)
+        .add(pz.mul(wv.dz * w))
+        .add(time.mul(wv.speed * w));
+      dispX = dispX.add(cos(phase).mul(q * a * wv.dx));
+      dispZ = dispZ.add(cos(phase).mul(q * a * wv.dz));
+      waveY = waveY.add(sin(phase).mul(a));
+    }
+    // ── ⭐ LOD POR DISTANCIA (D137): el agua comparte la línea de detalle de los ÁRBOLES (lod.ts, 120→165 m).
+    // En el VERTEX, `positionWorld` se evalúa DENTRO del subBuild 'POSITION' (NodeMaterial asigna positionNode
+    // sobre positionLocal DESPUÉS; Position.js le da instancia propia vía `.once(['POSITION'])`) → es la posición
+    // SIN desplazar: sin ciclo con positionNode y estable frente a la propia ola. Más allá de DETAIL_FADE_END las
+    // olas son CERO → el agua lejana queda QUIETA y PLANA (y con ella el facet titilante y la refracción ondulada:
+    // la normal por derivadas sale vertical). El fundido 120→165 hace la transición invisible, como los árboles.
+    const lodVert = oneMinus(
+      smoothstep(float(DETAIL_FADE_START), float(DETAIL_FADE_END), length(positionWorld.xz.sub(cameraPosition.xz))),
+    ) as unknown as FloatNode;
+    // Aplica la amortiguación de orilla + el LOD de distancia a TODO el desplazamiento (geometría + `waveY` que
+    // empuja la espuma).
+    const damp = waveDamp.mul(lodVert) as unknown as FloatNode;
+    dispX = dispX.mul(damp);
+    dispZ = dispZ.mul(damp);
+    waveY = waveY.mul(damp);
+    mat.positionNode = positionLocal.add(vec3(dispX, waveY, dispZ));
   }
-  // Aplica la amortiguación de orilla a TODO el desplazamiento (geometría + `waveY` que empuja la espuma).
-  dispX = dispX.mul(waveDamp);
-  dispZ = dispZ.mul(waveDamp);
-  waveY = waveY.mul(waveDamp);
-  mat.positionNode = positionLocal.add(vec3(dispX, waveY, dispZ));
 
   // ── Normal PLANA por faceta (de la superficie OLADA, por derivadas) + vista + gate de sol ──
   const pw = positionWorld;
@@ -364,6 +416,15 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   // sacaría el desplazamiento del rango seguro (0.02–0.05) y devolvería el «psicodélico bajo el agua» de S5.
   const nShade = normalize(vec3(nFlat.x.mul(FACET_TILT), nFlat.y, nFlat.z.mul(FACET_TILT)));
   const viewDir = normalize(cameraPosition.sub(pw));
+  // ⭐ LOD POR DISTANCIA en FRAGMENT (D137, misma banda 120→165 m que las olas y los árboles): funde a CERO los
+  // términos «vivos» — espuma, glint del sol y sendero lunar. El agua lejana queda como una lámina de color de
+  // bioma+profundidad, quieta y mate (la niebla la remata). El REFLEJO planar tiene su banda PROPIA, más corta
+  // (30→50 m, D138) → reflLod.
+  const fragDist = length(pw.xz.sub(cameraPosition.xz)) as unknown as FloatNode;
+  const lodFrag = oneMinus(smoothstep(float(DETAIL_FADE_START), float(DETAIL_FADE_END), fragDist)) as unknown as FloatNode;
+  const reflLod = oneMinus(
+    smoothstep(float(WATER_REFLECT_FADE_START), float(WATER_REFLECT_MAX_DIST), fragDist),
+  ) as unknown as FloatNode;
   const sunEl = max(float(0), sunDirU.y) as unknown as FloatNode; // elevación del sol (0 de noche)
   const sunOn = sunEl.mul(sunIntU); // 0 de noche
   // Dos señales DISTINTAS (antes eran una sola saturada, y ahí estaba el bug de «todo el día un tono»):
@@ -392,11 +453,19 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   //    viewZ es NEGATIVO hacia adelante; la escena (fondo) está más lejos = más negativa → fragViewZ − sceneViewZ
   //    ≥ 0 = grosor de la columna de agua en metros. El depth de escena INCLUYE las rocas (opacas, pintadas
   //    antes), así que waterMeters→0 pegado a CADA roca. ──
-  const sceneViewZ = perspectiveDepthToViewZ(viewportDepthTexture(), cameraNear, cameraFar) as unknown as FloatNode;
-  const fragViewZ = perspectiveDepthToViewZ(depth, cameraNear, cameraFar) as unknown as FloatNode;
   // max(0, …): la columna de agua nunca es negativa; clamparla evita NaN en la orilla/z-fight que se propagaría
   // por saturate/mix y pintaría basura (parte del bug «bajo el agua me veo psicodélico»).
-  const waterMeters = max(float(0), fragViewZ.sub(sceneViewZ)) as unknown as FloatNode;
+  // BISECTOR (D139): sin depthRead NO se toca `viewportDepthTexture` — profundidad CONSTANTE (2,5 m ≈ hondo).
+  const waterMeters = (
+    fDepth
+      ? max(
+          float(0),
+          (perspectiveDepthToViewZ(depth, cameraNear, cameraFar) as unknown as FloatNode).sub(
+            perspectiveDepthToViewZ(viewportDepthTexture(), cameraNear, cameraFar) as unknown as FloatNode,
+          ),
+        )
+      : float(2.5)
+  ) as unknown as FloatNode;
 
   // ── RECORTE DE ORILLA CONFORMADO AL TERRENO (la corrección del «gran problema»). El depth-test ya oculta el
   //    agua tras el terreno alto; aquí SOLO desvanecemos el borde donde el terreno alcanza la superficie
@@ -404,7 +473,11 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   //    cortes rectos por desajuste malla-agua vs malla-terreno. + backstop radial LOOSE anti-agua-flotante en
   //    las esquinas del grid (no define la orilla). ──
   const r = length(vec2(positionLocal.x, positionLocal.z)) as unknown as FloatNode;
-  const terrainEdge = smoothstep(float(0), float(EDGE_M), waterMeters); // 0 en/tras la línea de agua → 1 adentro
+  // BISECTOR (D139): sin depthRead no hay recorte de orilla (los lagos pintan su rejilla CUADRADA — es un modo
+  // de medición, no un look).
+  const terrainEdge = (
+    fDepth ? smoothstep(float(0), float(EDGE_M), waterMeters) : float(1)
+  ) as unknown as FloatNode; // 0 en/tras la línea de agua → 1 adentro
   const radialOk = smoothstep(rClipU, rClipU.sub(RADIAL_FEATHER), r); // 1 dentro del disco seguro → 0 en la esquina
   const clip = terrainEdge.mul(radialOk);
 
@@ -423,6 +496,9 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
         seasonStrU.value = strength;
       },
       reflector: refl,
+      setReflectorActive: (on) => {
+        reflectorActive = on;
+      },
     };
   }
 
@@ -430,10 +506,12 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   //    que esté DELANTE del agua (un objeto entre cámara y agua no debe «sangrar» hacia adentro). ──
   // Refracción ESCALADA por profundidad: casi nula en bajíos (no “arrastra” objetos apenas sumergidos como el
   // avatar → sin smear psicodélico) y plena en lo hondo → distorsión creíble donde hay columna de agua.
-  const refractUV = screenUV.add(nFlat.xz.mul(REFRACT_STR).mul(saturate(waterMeters.mul(0.6))));
-  const dTest = linearDepth(viewportDepthTexture(refractUV)).sub(linearDepth()) as unknown as FloatNode; // solo el SIGNO
-  const finalUV = dTest.lessThan(0).select(screenUV, refractUV);
-  const sceneBehind = viewportSharedTexture(finalUV) as unknown as Vec3Node;
+  // ⭐ D141 (decisión de Carlos tras el bisector D139/D140): la REFRACCIÓN se QUITÓ AL 100 % — la copia+lectura
+  // del framebuffer (`viewportSharedTexture`) era el peso nº 1 del acantilado de ocupación de GPU (recuperaba
+  // ~30 fps al apagarla). El «fondo» del cuerpo es el COLOR de agua del bioma (look aprobado con ojos en la
+  // sesión del bisector). Si algún día se quiere re-ver el fondo: alpha-blending real (opacity = tintAmt) lo
+  // daría SIN tocar el framebuffer — anotado como palanca, no implementado.
+  const sceneBehind = waterColNode as unknown as Vec3Node;
 
   // ── COLOR por profundidad: cian somero → teal hondo, TEÑIDO por la base BIOMA+ESTACIÓN (D117). ──
   const depthT = saturate(waterMeters.div(DEPTH_MAX)) as unknown as FloatNode;
@@ -502,7 +580,8 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   const nightSheen = mix(float(NIGHT_SHEEN_NOMOON), float(NIGHT_SHEEN), moonPresence);
   const reflFres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5))
     .mul(REFLECT_STRENGTH)
-    .mul(mix(nightSheen, float(1), sunUp));
+    .mul(mix(nightSheen, float(1), sunUp))
+    .mul(reflLod); // D138: a >50 m el reflejo pesa 0 → seguro congelar su RT (setReflectorActive)
   const withSheen = mix(body, reflNight, reflFres);
 
   // ── FOAM DE INTERSECCIÓN CELULAR. Estructura PROBADA (la que le gustó a Carlos): banda de orilla `shoreProx`
@@ -532,7 +611,8 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   const shoreProx = saturate(shoreBand.sub(waterMeters).div(shoreBand)) as unknown as FloatNode;
   // 4) Las burbujas MUERDEN la banda: célula brillante empuja la espuma hacia dentro, el hueco la retrae → borde
   //    roto en burbujas redondas. INVARIANTE FOAM_NOISE/2 (0.3) < FOAM_EDGE_LO (0.34) ⇒ 0 espuma en hondo garantizado.
-  const foam = smoothstep(float(FOAM_EDGE_LO), float(FOAM_EDGE_HI), shoreProx.add(bubbles.sub(0.5).mul(FOAM_NOISE)));
+  const foam = smoothstep(float(FOAM_EDGE_LO), float(FOAM_EDGE_HI), shoreProx.add(bubbles.sub(0.5).mul(FOAM_NOISE)))
+    .mul(lodFrag); // D137: sin espuma (animada por time) más allá del umbral de detalle
 
   // COLOR de espuma (issue: no blanco puro): teñido hacia el bajío del bioma (`shallow`, D117), con MENOS blanco
   // de noche (de día el blanco lee bien; de noche el blanco puro destacaba como anillo). El brillo lo baja ×dayLevel.
@@ -552,7 +632,7 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   const s1 = mx_noise_float(vec3(pw.x.mul(0.9).add(time.mul(0.08)), pw.z.mul(0.9), time.mul(0.06)));
   const s2 = mx_noise_float(vec3(pw.x.mul(1.3), pw.z.mul(1.3).sub(time.mul(0.07)), time.mul(0.05)));
   const sparkle = step(float(SPARKLE_CUTOFF), s1.add(s2));
-  const glow = glint.mul(GLINT_INT).add(sparkle.mul(SPARKLE_INT)).mul(sunOn);
+  const glow = glint.mul(GLINT_INT).add(sparkle.mul(SPARKLE_INT)).mul(sunOn).mul(lodFrag); // D137: sin destellos lejos
 
   // ── ⭐ SENDERO LUNAR (moonglade, S7): el especular de la luna ELONGADO hacia su azimut = la franja de luz sobre
   //    el agua (la firma nocturna que faltaba; antes era una chispa casi isotrópica). Se ensancha ANISOTRÓPICAMENTE
@@ -568,7 +648,7 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   const gAcross = dot(hTan, vec2(moonAz.y.negate(), moonAz.x)).div(float(MOONGLADE_WID)) as unknown as FloatNode; // a través (estrecho)
   const gErr = gAlong.mul(gAlong).add(gAcross.mul(gAcross)) as unknown as FloatNode; // distancia elíptica² al centro
   const moonGlade = pow(oneMinus(saturate(gErr)), float(MOONGLADE_SHARP)).mul(graze) as unknown as FloatNode;
-  const glowMoon = moonGlade.mul(float(MOONGLADE_INT)).mul(moonPresence) as unknown as FloatNode;
+  const glowMoon = moonGlade.mul(float(MOONGLADE_INT)).mul(moonPresence).mul(lodFrag) as unknown as FloatNode; // D137
 
   // TINTE del SOL: el agua se calienta con el COLOR REAL del sol mientras esté sobre el horizonte (cálido al
   // atardecer, neutro al mediodía) y vuelve a neutro de noche. Reusa el `sunUp` de arriba (fuente ÚNICA del gate).
@@ -578,10 +658,12 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
   //  · `facet` hace VISIBLE el oleaje (facetas que captan luz) — el material es unlit.
   //  · `dayLevel` (continuo) atenúa con el sol bajo y de noche; `sunTint` da el color de la hora.
   //  · `saturate` mantiene el agua ESTILIZADA (LDR) → sin reventón HDR que ACES vira a morado bajo el agua.
-  const surf = mix(withSheen, foamCol, foam).mul(facet).mul(dayLevel).mul(sunTint);
+  // BISECTOR (D139): sin espuma, el grafo NI CONECTA los nodos worley/warp de arriba → no se compilan.
+  const surf = (fFoam ? mix(withSheen, foamCol, foam) : withSheen).mul(facet).mul(dayLevel).mul(sunTint);
   // + destello del SOL (día, gateado por sunOn) y de la LUNA (noche, gateado por moonOn) → el lago SIEMPRE refleja
   // el astro que esté arriba, con el color real de ese astro (cálido el sol, frío la luna).
-  const aboveCol = saturate(surf.add(sunColU.mul(glow)).add(moonColU.mul(glowMoon)));
+  // Sin glints (material LEJANO D140 / bisector): los nodos de glint/sparkle/moonglade quedan sin conectar → no compilan.
+  const aboveCol = saturate(fGlints ? surf.add(sunColU.mul(glow)).add(moonColU.mul(glowMoon)) : surf);
 
   // ── CARA DE ABAJO (P3, cámara submarina): la lámina vista DESDE DENTRO del agua. Necesita receta PROPIA, y
   //    no por poco: con la cámara sumergida `viewDir` apunta hacia ABAJO y `nFlat` está forzada hacia ARRIBA
@@ -617,5 +699,8 @@ export function createWaterMaterial(rWater: number, rClip: number, reflectRes: n
       seasonStrU.value = strength;
     },
     reflector: refl,
+    setReflectorActive: (on) => {
+      reflectorActive = on;
+    },
   };
 }

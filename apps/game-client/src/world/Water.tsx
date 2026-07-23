@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -22,8 +22,10 @@ import { SEASON_STRENGTH } from '@polyheim/atmosphere';
 import { useWorldSeed } from '../net/useNet';
 import { tintBySeason, currentSeasonTints } from './seasonScene';
 import { atmo } from './atmosphereRuntime';
-import { createWaterMaterial } from './waterMaterial';
+import { createWaterMaterial, WATER_REFLECT_MAX_DIST } from './waterMaterial';
 import { SPECIES } from './chunks/scatterSpecies';
+import { DETAIL_FADE_END } from './lod';
+import { waterDev, subscribeWaterDev, waterDevVersion, toggleWaterDev } from './waterDev';
 
 /**
  * Water (S5 — REBUILD #2, clon del low-poly water de Unity) — la SUPERFICIE del agua. Renderiza UN cuerpo por
@@ -43,13 +45,30 @@ const WATER_REFLECTIONS = true;
  *  reflector del RÍO VUELVE (0.35×). Las mediciones D134/D135 mostraron que ni el reflector (~8 fps) ni los
  *  vértices eran el costo dominante restante; el agua full se queda y el ajuste de alcance vive en
  *  RIVER_VIEW_DIST. `false` = apagarlo (palanca conocida, recupera ~8 fps y ~30 draw calls). */
-const RIVER_REFLECTION = true;
+const RIVER_REFLECTION = false; // D138-b: A/B de Carlos (20 fps y 102 draws PEGADO al río) — ver si el espejo del río es el costo
+
+/** ⭐ LOD DEL AGUA POR DISTANCIA (D137, umbral COMPARTIDO con los árboles: `lod.ts`, 120→165 m). El material ya
+ *  congela olas/reflejo/espuma/destellos en esa banda (waterMaterial.ts); aquí va la mitad de CPU/geometría:
+ *  (a) malla GRUESA para cuerpos lejanos (las olas allá son 0 → plana: la fina no aporta NADA), (b) el reflector
+ *  de un cuerpo lejano NO re-renderiza la escena (el costo dominante del agua, D134). Histéresis del swap de
+ *  malla: entra a FINO bajo IN, sale a GRUESO sobre OUT (banda muerta anti-parpadeo; en la banda ambas mallas
+ *  son planas y de silueta casi idéntica → swap invisible). */
+const LOD_NEAR_IN = DETAIL_FADE_END - 5;
+const LOD_NEAR_OUT = DETAIL_FADE_END + 10;
+
+/** Celda FINA de la rejilla del lago: ~5 vértices por longitud de ola corta → las olas se resuelven (∼4k tris,
+ *  1 draw call). */
+const LAKE_CELL_NEAR = 1.3;
+/** Celda GRUESA del lago LEJANO (D137): más allá del umbral de detalle las olas son 0 (material) → la lámina es
+ *  PLANA y la malla fina no aporta nada; ~100 tris en vez de miles. La orilla la sigue tallando el depth-buffer
+ *  por-fragmento (no depende de la densidad de la malla). */
+const LAKE_CELL_FAR = 12;
 
 /** Rejilla REGULAR (solo position + index) sobre el disco del lago (radio `rWater`), con margen para la orilla
- *  orgánica. `flatShading` deriva la normal por cara en el shader → look faceteado con las olas. */
-function buildLakeGrid(rWater: number, seed: number, cx: number, cz: number): THREE.BufferGeometry {
+ *  orgánica. `flatShading` deriva la normal por cara en el shader → look faceteado con las olas. `cell` = paso de
+ *  la rejilla en m (fino cerca / grueso lejos, D137). */
+function buildLakeGrid(rWater: number, seed: number, cx: number, cz: number, cell: number): THREE.BufferGeometry {
   const R = rWater + SHORE_AMP + 4; // cubre la orilla orgánica (rWater ± warp) con margen
-  const cell = 1.3; // m — ~5 vértices por longitud de ola corta → las olas se resuelven (∼4k tris, 1 draw call)
   const cols = Math.ceil((2 * R) / cell);
   const verts = cols + 1;
   const position = new Float32Array(verts * verts * 3);
@@ -146,8 +165,12 @@ function LakeRocks({ lake, seed }: { lake: LakeDesc; seed: number }) {
 
   // Respiran la ESTACIÓN igual que todo lo natural (D117): tinte 'ground' sobre el color base de la roca. Se
   // tiñe `mesh.material` (el material RENDERIZADO, consistente bajo StrictMode) — no un ref seteado en useMemo.
-  useFrame(() => {
+  useFrame((state) => {
     tintBySeason(mesh.material as THREE.MeshStandardMaterial, rockBase, 'ground');
+    // D137: rocas OCULTAS con el lago lejano (+margen anti-pop): a esa distancia son sub-píxel, y ocultas
+    // tampoco entran al pase de sombras ni al render del reflejo de otros cuerpos.
+    const cam = state.camera.position;
+    mesh.visible = Math.hypot(cam.x - lake.cx, cam.z - lake.cz) - lake.rWater < DETAIL_FADE_END + 15;
   });
 
   useEffect(
@@ -165,6 +188,7 @@ function LakeRocks({ lake, seed }: { lake: LakeDesc; seed: number }) {
 /** Un cuerpo de agua (superficie + rocas) para un lago. */
 function WaterBody({ lake }: { lake: LakeDesc }) {
   const worldSeed = useWorldSeed(); // REACTIVO: re-hornea al llegar el WELCOME con la semilla real (D-worldSeed)
+  const devV = useSyncExternalStore(subscribeWaterDev, waterDevVersion); // BISECTOR D139: re-hornea al toggler
   // Reusables (sin alloc/frame).
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
@@ -181,13 +205,23 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
     const level = center ? center.level : 0;
     // Malla con color de agua del BIOMA POR VÉRTICE (mezclado por posición → degradado natural, sin cortes). El
     // color nace correcto desde el frame 1 (el atributo es estático); la estación la aplica el shader.
-    const geo = buildLakeGrid(lake.rWater, seed, lake.cx, lake.cz);
-    const { material, tick, setSeason, reflector } = createWaterMaterial(
+    // ⭐ D137: DOS densidades — fina (olas resueltas) para el lago CERCA, gruesa para el lago LEJOS (allá las
+    // olas son 0 → plana; misma cobertura y mismo material). El useFrame swapea `mesh.geometry` con histéresis.
+    const geoNear = buildLakeGrid(lake.rWater, seed, lake.cx, lake.cz, LAKE_CELL_NEAR);
+    const geoFar = buildLakeGrid(lake.rWater, seed, lake.cx, lake.cz, LAKE_CELL_FAR);
+    const { material, tick, setSeason, reflector, setReflectorActive } = createWaterMaterial(
       lake.rWater,
       lake.rRim,
       WATER_REFLECTIONS ? undefined : 0, // D131: 0 = sin reflector (experimento fps)
+      waterDev, // BISECTOR D139: snapshot de flags al hornear (el toggle re-hornea vía devV)
     );
-    const mesh = new THREE.Mesh(geo, material);
+    // ⭐ MATERIAL BARATO LEJANO (D140): para la rejilla GRUESA (>165 m). D137 ya funde olas/espuma/reflejo/
+    // destellos a 0 allá — pero cada píxel lejano seguía PAGANDO todo el cálculo para multiplicarlo por 0 (el
+    // acantilado de ocupación que midió el bisector D139: quitar refracción O espuma devolvía 60 fps). Aquí esos
+    // términos NO SE COMPILAN: cero copia/lectura del framebuffer y cero ruidos por píxel en el agua lejana.
+    // Conserva depthRead (la orilla la sigue tallando el depth) y el color bioma+estación+hora. Sin reflector.
+    const far = createWaterMaterial(lake.rWater, lake.rRim, 0, { waves: false, foam: false, glints: false });
+    const mesh = new THREE.Mesh(geoNear, material);
     mesh.position.set(lake.cx, level, lake.cz);
     mesh.renderOrder = 1; // transparente: tras el terreno opaco
     mesh.userData.isWaterSurface = true; // ⭐ TODA superficie de agua se OCULTA del reflejo planar (evita el feedback
@@ -199,10 +233,25 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
       reflector.target.rotation.x = -Math.PI / 2;
       mesh.add(reflector.target);
     }
-    return { mesh, tick, setSeason, reflector };
-  }, [worldSeed, lake]);
+    // Radio EXTERIOR de la malla (rejilla con margen de orilla) → distancia cámara→borde para el LOD (D137).
+    const edgeR = lake.rWater + SHORE_AMP + 4;
+    return {
+      mesh,
+      geoNear,
+      geoFar,
+      matNear: material,
+      matFar: far.material,
+      tick,
+      setSeason,
+      tickFar: far.tick,
+      setSeasonFar: far.setSeason,
+      reflector,
+      setReflectorActive,
+      edgeR,
+    };
+  }, [worldSeed, lake, devV]);
 
-  useFrame(() => {
+  useFrame((state) => {
     // La ANIMACIÓN (olas/espuma) la mueve el nodo `time` del renderer DENTRO del material — no depende de este
     // useFrame. Aquí se refresca el SOL REAL de la atmósfera (el MISMO que ilumina el mundo) → el agua respira la
     // HORA como el terreno (color/intensidad del sol + elevación de la luna), en vez de un día/noche binario.
@@ -213,18 +262,34 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
     moonDirVec.set(p.moonDir[0], p.moonDir[1], p.moonDir[2]);
     moonColVec.setRGB(p.moonColor[0], p.moonColor[1], p.moonColor[2], THREE.SRGBColorSpace);
     body.tick(sunDirVec, p.sunIntensity, sunColVec, moonDirVec, moonColVec, p.moonIntensity);
+    body.tickFar(sunDirVec, p.sunIntensity, sunColVec, moonDirVec, moonColVec, p.moonIntensity); // D140: el barato también respira la hora
     // Estación 'water' → el shader la mezcla por-fragmento sobre el color de bioma por-vértice (D117). LINEAR:
     // `setRGB(SRGB)` deja el color en el espacio de trabajo lineal (igual que `composeSeasonTint`), que es lo que
     // consume el nodo. La MEZCLA por bioma la trae el atributo; la estación solo la desplaza globalmente.
     const t = currentSeasonTints().water;
     seasonTintVec.setRGB(t[0], t[1], t[2], THREE.SRGBColorSpace);
     body.setSeason(seasonTintVec, SEASON_STRENGTH.water);
+    body.setSeasonFar(seasonTintVec, SEASON_STRENGTH.water); // D140: y la estación (D117)
+    // ⭐ LOD DEL LAGO (D137): distancia cámara→BORDE de la malla. (a) Reflector: lago entero más allá del alcance
+    // del reflejo (50 m, D138 — banda propia, más corta que el detalle) → su reflejo pesa 0 en el shader → NO
+    // re-renderiza la escena (el costo dominante, D134).
+    // (b) Malla: fina cerca / gruesa lejos, con histéresis (swap invisible: allá la lámina es plana).
+    const cam = state.camera.position;
+    const dEdge = Math.hypot(cam.x - lake.cx, cam.z - lake.cz) - body.edgeR;
+    body.setReflectorActive(dEdge < WATER_REFLECT_MAX_DIST);
+    if (body.mesh.geometry === body.geoNear ? dEdge > LOD_NEAR_OUT : dEdge < LOD_NEAR_IN) {
+      const toFar = body.mesh.geometry === body.geoNear;
+      body.mesh.geometry = toFar ? body.geoFar : body.geoNear;
+      body.mesh.material = toFar ? body.matFar : body.matNear; // D140: la malla gruesa lleva el material BARATO
+    }
   });
 
   useEffect(
     () => () => {
-      body.mesh.geometry.dispose();
-      (body.mesh.material as THREE.Material).dispose();
+      body.geoNear.dispose();
+      body.geoFar.dispose();
+      body.matNear.dispose();
+      body.matFar.dispose(); // D140: el material barato lejano también
       body.reflector?.dispose(); // libera los render targets del reflector (null = reflejo apagado, D131)
     },
     [body],
@@ -262,21 +327,34 @@ const RIVER_MESH_STEP = 2.5; // m — resolución de la malla (FINA como el lago
 const RIVER_MESH_MARGIN = RIVER_WATER_MARGIN;
 /** Tamaño de TILE del corredor (m, D135): cada tile es un mesh con su esfera → frustum + distancia lo cullean. */
 const RIVER_TILE = 192;
+/** LOD lejano del río (D137): 1 fila de malla de cada N (2.5 m → 10 m); las columnas colapsan a 3
+ *  (orilla–eje–orilla) → «prácticamente un solo quad» de ancho. Más allá del umbral de detalle las olas son 0
+ *  (material) → la cinta es plana y la densidad fina no aporta nada. */
+const RIVER_LOD_ROW_STRIDE = 4;
 /** Alcance de render del agua de ríos (m, D135). 520→320 (D136, pedido de Carlos «a ver si la bajamos»): menos
  *  tiles visibles = menos costo; el pop-in a 320 m queda a juicio de sus ojos (la niebla ayuda según el clima). */
 const RIVER_VIEW_DIST = 320;
-/** Acumulador de geometría de UN tile durante el build. */
-type TileAcc = { position: number[]; aWaterBase: number[]; index: number[]; vb: number };
+/** Acumulador de geometría de UNA resolución durante el build. */
+type GeoAcc = { position: number[]; aWaterBase: number[]; index: number[]; vb: number };
+/** Un tile acumula DOS resoluciones (D137): FINA (cerca) y GRUESA (lejos). Toda emisión escribe ambas. */
+type TileAcc = { fine: GeoAcc; coarse: GeoAcc };
 /** Un punto de la línea central RE-MUESTREADA a paso fino (para teselar el corredor como una rejilla 2D densa).
  *  `wlevel` = LÁMINA horneada (D126.8: piso real del valle + fill) — la cota a la que se posa el agua. */
 type DensePt = { x: number; z: number; half: number; level: number; wlevel: number };
-function buildRiverCorridorTiles(net: RiverNet, seed: number, baseY: number): THREE.BufferGeometry[] {
+function buildRiverCorridorTiles(
+  net: RiverNet,
+  seed: number,
+  baseY: number,
+): { fine: THREE.BufferGeometry; coarse: THREE.BufferGeometry }[] {
   const tiles = new Map<string, TileAcc>();
   const accOf = (x: number, z: number): TileAcc => {
     const key = `${Math.floor(x / RIVER_TILE)},${Math.floor(z / RIVER_TILE)}`;
     let t = tiles.get(key);
     if (t === undefined) {
-      t = { position: [], aWaterBase: [], index: [], vb: 0 };
+      t = {
+        fine: { position: [], aWaterBase: [], index: [], vb: 0 },
+        coarse: { position: [], aWaterBase: [], index: [], vb: 0 },
+      };
       tiles.set(key, t);
     }
     return t;
@@ -398,22 +476,45 @@ function buildRiverCorridorTiles(net: RiverNet, seed: number, baseY: number): TH
     // sub-cinta (filas q0..q1+1 duplicadas solo en la costura entre tiles). WINDING con normal +Y (cara de
     // ARRIBA front-facing) → el material pinta `aboveCol`, NO `belowCol` (el bug de D125), invirtiendo cada
     // triángulo como la rejilla del lago.
-    const flush = (q0: number, q1: number, acc: TileAcc): void => {
-      const start = acc.vb;
-      for (let a = q0; a <= q1 + 1; a++) {
-        for (const v of rowPos[a]!) acc.position.push(v);
-        for (const c of rowCol[a]!) acc.aWaterBase.push(c);
-        acc.vb += across;
+    // Emite una sub-rejilla (filas × columnas elegidas por ÍNDICE sobre rowPos/rowCol) en un acumulador: la
+    // resolución FINA pasa todas; la GRUESA (D137) pasa subconjuntos. Mismo winding (normal +Y) que siempre.
+    const emit = (g: GeoAcc, rows: number[], cols: number[]): void => {
+      const start = g.vb;
+      const nc = cols.length;
+      for (const a of rows) {
+        const rp = rowPos[a]!;
+        const rc = rowCol[a]!;
+        for (const j of cols) {
+          g.position.push(rp[j * 3]!, rp[j * 3 + 1]!, rp[j * 3 + 2]!);
+          g.aWaterBase.push(rc[j * 3]!, rc[j * 3 + 1]!, rc[j * 3 + 2]!);
+        }
+        g.vb += nc;
       }
-      for (let a = 0; a <= q1 - q0; a++) {
-        for (let j = 0; j < across - 1; j++) {
-          const v = start + a * across + j;
+      for (let a = 0; a < rows.length - 1; a++) {
+        for (let j = 0; j < nc - 1; j++) {
+          const v = start + a * nc + j;
           const vr = v + 1;
-          const vd = v + across;
+          const vd = v + nc;
           const vdr = vd + 1;
-          acc.index.push(v, vr, vd, vr, vdr, vd);
+          g.index.push(v, vr, vd, vr, vdr, vd);
         }
       }
+    };
+    const allCols: number[] = [];
+    for (let j = 0; j < across; j++) allCols.push(j);
+    // Columnas del LOD grueso: orilla–eje–orilla (las orillas CONSERVAN el colapso de contención calculado
+    // arriba; el eje mantiene un vértice sobre el cauce) → «prácticamente un solo quad» de ancho.
+    const farCols = across <= 3 ? allCols : [0, (across - 1) >> 1, across - 1];
+    const flush = (q0: number, q1: number, acc: TileAcc): void => {
+      const rowsAll: number[] = [];
+      for (let a = q0; a <= q1 + 1; a++) rowsAll.push(a);
+      emit(acc.fine, rowsAll, allCols);
+      // LOD grueso: filas cada RIVER_LOD_ROW_STRIDE, SIEMPRE con la primera y la ÚLTIMA del run → las COSTURAS
+      // entre tiles comparten fila EXACTA con el vecino (mismos vértices) → sin grietas entre tiles del mismo LOD.
+      const rowsFar: number[] = [];
+      for (let a = q0; a <= q1 + 1; a += RIVER_LOD_ROW_STRIDE) rowsFar.push(a);
+      if (rowsFar[rowsFar.length - 1] !== q1 + 1) rowsFar.push(q1 + 1);
+      emit(acc.coarse, rowsFar, farCols);
     };
     let runStart = 0;
     let runAcc = accOf(dense[0]!.x, dense[0]!.z);
@@ -442,38 +543,48 @@ function buildRiverCorridorTiles(net: RiverNet, seed: number, baseY: number): TH
     if (!prev) nodes.set(key, { x: ch.xs[kEnd]!, z: ch.zs[kEnd]!, w: ch.wlevel[kEnd]!, r });
     else if (r > prev.r) prev.r = r;
   }
-  const SEG = 14; // segmentos del disco (fan): junta chica, 14 basta y es barato
+  const SEG = 14; //     segmentos del disco (fan) en la resolución FINA: junta chica, 14 basta y es barato
+  const SEG_FAR = 6; //  segmentos en la GRUESA (D137): a >165 m la junta es sub-píxel
   for (const nd of nodes.values()) {
     const acc = accOf(nd.x, nd.z); // el disco entero va al tile de su centro (D135)
-    const center = acc.vb;
     const y = nd.w - RIVER_JUNCTION_SINK - baseY;
-    acc.position.push(nd.x, y, nd.z);
-    waterBaseLinearAt(seed, nd.x, nd.z, tmp, 0);
-    acc.aWaterBase.push(tmp[0]!, tmp[1]!, tmp[2]!);
-    acc.vb++;
-    for (let i = 0; i <= SEG; i++) {
-      const a = (i / SEG) * Math.PI * 2;
-      const wx = nd.x + Math.cos(a) * nd.r;
-      const wz = nd.z + Math.sin(a) * nd.r;
-      acc.position.push(wx, y, wz);
-      waterBaseLinearAt(seed, wx, wz, tmp, 0);
-      acc.aWaterBase.push(tmp[0]!, tmp[1]!, tmp[2]!);
-      acc.vb++;
-    }
-    // Winding (centro, i+1, i) → normal +Y (cara de ARRIBA front-facing, como las cintas y la rejilla del lago).
-    for (let i = 0; i < SEG; i++) acc.index.push(center, center + 2 + i, center + 1 + i);
+    // El disco existe en AMBAS resoluciones (el LOD elegido debe cubrir la junta completo, sin huecos).
+    const pushDisc = (g: GeoAcc, seg: number): void => {
+      const center = g.vb;
+      g.position.push(nd.x, y, nd.z);
+      waterBaseLinearAt(seed, nd.x, nd.z, tmp, 0);
+      g.aWaterBase.push(tmp[0]!, tmp[1]!, tmp[2]!);
+      g.vb++;
+      for (let i = 0; i <= seg; i++) {
+        const a = (i / seg) * Math.PI * 2;
+        const wx = nd.x + Math.cos(a) * nd.r;
+        const wz = nd.z + Math.sin(a) * nd.r;
+        g.position.push(wx, y, wz);
+        waterBaseLinearAt(seed, wx, wz, tmp, 0);
+        g.aWaterBase.push(tmp[0]!, tmp[1]!, tmp[2]!);
+        g.vb++;
+      }
+      // Winding (centro, i+1, i) → normal +Y (cara de ARRIBA front-facing, como las cintas y la rejilla del lago).
+      for (let i = 0; i < seg; i++) g.index.push(center, center + 2 + i, center + 1 + i);
+    };
+    pushDisc(acc.fine, SEG);
+    pushDisc(acc.coarse, SEG_FAR);
   }
 
-  // Cierra cada tile en su BufferGeometry con esfera envolvente propia (frustum + distancia lo cullean, D135).
-  const geos: THREE.BufferGeometry[] = [];
-  for (const t of tiles.values()) {
-    if (t.vb === 0) continue;
+  // Cierra cada tile en DOS BufferGeometry (fina/gruesa, D137), cada una con su esfera envolvente (frustum +
+  // distancia + LOD las eligen por frame en RiverWater).
+  const geoOf = (g: GeoAcc): THREE.BufferGeometry => {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(t.position), 3));
-    geo.setAttribute('aWaterBase', new THREE.BufferAttribute(new Float32Array(t.aWaterBase), 3));
-    geo.setIndex(t.index);
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(g.position), 3));
+    geo.setAttribute('aWaterBase', new THREE.BufferAttribute(new Float32Array(g.aWaterBase), 3));
+    geo.setIndex(g.index);
     geo.computeBoundingSphere();
-    geos.push(geo);
+    return geo;
+  };
+  const geos: { fine: THREE.BufferGeometry; coarse: THREE.BufferGeometry }[] = [];
+  for (const t of tiles.values()) {
+    if (t.fine.vb === 0) continue; // fina vacía ⇒ gruesa vacía (toda emisión escribe ambas)
+    geos.push({ fine: geoOf(t.fine), coarse: geoOf(t.coarse) });
   }
   return geos;
 }
@@ -496,6 +607,7 @@ function medianRiverLevel(net: RiverNet): number {
  */
 function RiverWater() {
   const worldSeed = useWorldSeed();
+  const devV = useSyncExternalStore(subscribeWaterDev, waterDevVersion); // BISECTOR D139: re-hornea al toggler
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
   const moonDirVec = useRef(new THREE.Vector3()).current;
@@ -510,36 +622,61 @@ function RiverWater() {
     // ÚNICO recorte es el depth-buffer (terrainEdge) → conforma la lámina al cauce tallado, como el lago.
     // D134: reflector del río APAGADO por defecto (re-renderizaba la escena cada frame al no cullearse nunca —
     // el grueso del costo del agua medido en sesión limpia). Re-encender = RIVER_REFLECTION true (0.35×).
-    const { material, tick, setSeason, reflector } = createWaterMaterial(
+    const { material, tick, setSeason, reflector, setReflectorActive } = createWaterMaterial(
       1e5,
       1e5,
       WATER_REFLECTIONS && RIVER_REFLECTION ? 0.35 : 0,
+      waterDev, // BISECTOR D139: snapshot de flags al hornear (el toggle re-hornea vía devV)
     );
+    // ⭐ MATERIAL BARATO LEJANO (D140) para los tiles GRUESOS (>165 m) — la MAYORÍA del área de río visible.
+    // Sin refracción (cero copia/lectura de framebuffer), sin espuma/worley, sin destellos, sin olas, sin
+    // reflector: los términos que D137 ya fundía a 0 allá dejan de COMPUTARSE por píxel (el acantilado de
+    // ocupación del bisector D139). Conserva depthRead → la orilla sigue tallada por el depth, pixel-perfect.
+    const far = createWaterMaterial(1e5, 1e5, 0, { waves: false, foam: false, glints: false });
     // D129: el agua del RÍO escribe depth → los solapes (cinta↔cinta, disco↔cinta) no se PINTAN DOBLE (early-Z:
     // gana el primero/más cercano) — mata los parches claros/oscuros de las confluencias. Bonus: la lluvia ya no
     // se dibuja sobre la lámina desde abajo (artefacto anotado en D122). Los LAGOS conservan depthWrite=false.
     // ⚠️ Vigilar con ojos la línea de agua submarina (AtmosphereFX lee depth y ahora el río escribe el suyo).
     material.depthWrite = true;
+    far.material.depthWrite = true; // D140: el barato también (los solapes de confluencia tampoco se pintan doble lejos)
     // ⭐ TILES (D135): un mesh por tile de RIVER_TILE m, todos con el MISMO material (1 instancia). El grupo se
     // posa en (0, baseY, 0); cada tile tiene su esfera envolvente → frustum culling real, y el useFrame además
     // los culléa por DISTANCIA (RIVER_VIEW_DIST: la niebla ya escondía el río lejano). CERO cambio visual cerca.
     const geos = buildRiverCorridorTiles(net, seed, baseY);
     const group = new THREE.Group();
     group.position.set(0, baseY, 0);
-    const meshes: THREE.Mesh[] = [];
+    // ⭐ D137: DOS meshes por tile (fino/grueso, MISMO material compartido) — el useFrame elige uno por distancia
+    // (histéresis) y apaga ambos pasado RIVER_VIEW_DIST. `near` es el estado de histéresis del tile.
+    const pairs: { fine: THREE.Mesh; coarse: THREE.Mesh; near: boolean }[] = [];
     for (const geo of geos) {
-      const m = new THREE.Mesh(geo, material);
-      m.renderOrder = 1; // transparente, tras el terreno opaco (igual que los lagos)
-      m.userData.isWaterSurface = true; // se OCULTA del reflector planar (evita el feedback del framebuffer)
-      meshes.push(m);
-      group.add(m);
+      const mf = new THREE.Mesh(geo.fine, material);
+      const mc = new THREE.Mesh(geo.coarse, far.material); // D140: la malla gruesa lleva el material BARATO
+      for (const m of [mf, mc]) {
+        m.renderOrder = 1; // transparente, tras el terreno opaco (igual que los lagos)
+        m.userData.isWaterSurface = true; // se OCULTA del reflector planar (evita el feedback del framebuffer)
+        group.add(m);
+      }
+      mc.visible = false;
+      pairs.push({ fine: mf, coarse: mc, near: true });
     }
     if (reflector !== null) {
       reflector.target.rotation.x = -Math.PI / 2; // plano espejo horizontal; su y la ajusta el useFrame (cota local)
       group.add(reflector.target);
     }
-    return { group, meshes, tick, setSeason, reflector, baseY, seed };
-  }, [worldSeed]);
+    return {
+      group,
+      pairs,
+      tick,
+      setSeason,
+      tickFar: far.tick,
+      setSeasonFar: far.setSeason,
+      matFar: far.material,
+      reflector,
+      setReflectorActive,
+      baseY,
+      seed,
+    };
+  }, [worldSeed, devV]);
 
   useFrame((state) => {
     const p = atmo.current;
@@ -548,9 +685,11 @@ function RiverWater() {
     moonDirVec.set(p.moonDir[0], p.moonDir[1], p.moonDir[2]);
     moonColVec.setRGB(p.moonColor[0], p.moonColor[1], p.moonColor[2], THREE.SRGBColorSpace);
     body.tick(sunDirVec, p.sunIntensity, sunColVec, moonDirVec, moonColVec, p.moonIntensity);
+    body.tickFar(sunDirVec, p.sunIntensity, sunColVec, moonDirVec, moonColVec, p.moonIntensity); // D140: hora
     const t = currentSeasonTints().water;
     seasonTintVec.setRGB(t[0], t[1], t[2], THREE.SRGBColorSpace);
     body.setSeason(seasonTintVec, SEASON_STRENGTH.water);
+    body.setSeasonFar(seasonTintVec, SEASON_STRENGTH.water); // D140: estación (D117)
     // ⭐ REFLEJO PLANAR QUE SIGUE LA COTA LOCAL: un río abarca muchas cotas, así que UN plano-espejo fijo no sirve
     // (el reflejo saldría en el nivel equivocado → no se ven árboles/montañas). El plano se ancla a la cota del río
     // BAJO la cámara cada frame → el reflejo es correcto donde el jugador mira; los tramos lejanos los disimula la
@@ -559,23 +698,35 @@ function RiverWater() {
       const hit = nearestRiverAt(body.seed, state.camera.position.x, state.camera.position.z);
       if (hit) body.reflector.target.position.y = hit.level - body.baseY;
     }
-    // CULLING por DISTANCIA de los tiles (D135): solo se renderiza el río a ≤ RIVER_VIEW_DIST de la cámara (el
-    // frustum culling ya descarta lo fuera de pantalla; esto descarta además lo lejano que la niebla esconde).
-    // Comparación en XZ (centros de esfera en coord absoluta XZ; la y del grupo no afecta). ~decenas de tiles → barato.
+    // CULLING por DISTANCIA + LOD de los tiles (D135 · D137): cada tile elige su malla — FINA si su borde queda
+    // a menos del umbral de detalle (con histéresis anti-parpadeo), GRUESA más allá — y ambas se apagan pasado
+    // RIVER_VIEW_DIST (la niebla ya lo escondía). Comparación en XZ (centros de esfera en coord absoluta; la y
+    // del grupo no afecta). Además, si NINGÚN tile queda a alcance del REFLEJO (50 m, D138), el reflector del
+    // río deja de re-renderizar la escena (el shader ya fundió su reflejo a 0 ahí). ~decenas de tiles → barato.
     const cam = state.camera.position;
-    for (const m of body.meshes) {
-      const s = m.geometry.boundingSphere!;
+    let minEdge = Infinity;
+    for (const p of body.pairs) {
+      const s = p.fine.geometry.boundingSphere!;
       const dx = cam.x - s.center.x;
       const dz = cam.z - s.center.z;
-      const rr = RIVER_VIEW_DIST + s.radius;
-      m.visible = dx * dx + dz * dz < rr * rr;
+      const dEdge = Math.sqrt(dx * dx + dz * dz) - s.radius;
+      if (dEdge < minEdge) minEdge = dEdge;
+      if (p.near ? dEdge > LOD_NEAR_OUT : dEdge < LOD_NEAR_IN) p.near = !p.near;
+      const within = dEdge < RIVER_VIEW_DIST;
+      p.fine.visible = within && p.near;
+      p.coarse.visible = within && !p.near;
     }
+    body.setReflectorActive(minEdge < WATER_REFLECT_MAX_DIST);
   });
 
   useEffect(
     () => () => {
-      for (const m of body.meshes) m.geometry.dispose();
-      if (body.meshes.length > 0) (body.meshes[0]!.material as THREE.Material).dispose(); // material COMPARTIDO: 1 sola vez
+      for (const p of body.pairs) {
+        p.fine.geometry.dispose();
+        p.coarse.geometry.dispose();
+      }
+      if (body.pairs.length > 0) (body.pairs[0]!.fine.material as THREE.Material).dispose(); // material COMPARTIDO: 1 sola vez
+      body.matFar.dispose(); // D140: el material barato lejano (compartido por los tiles gruesos): 1 sola vez
       body.reflector?.dispose(); // null = reflejo apagado (D131/D134)
     },
     [body],
@@ -670,13 +821,28 @@ export default function Water() {
   // Cuerpos de agua del piso: los 2 lagos hand-placed (D117) + los RÍOS por drenaje. El agua de río es el PASO
   // FINAL del pipeline de generación (D126): líneas (riverNet) → valles tallados (surfaceHeightAt) → lámina sobre
   // esos valles. SIEMPRE activa — el «modo río» dejó de existir (pedido de Carlos): no hay tecla ni flag.
+  // BISECTOR D139 (temporal): teclas 4-8 apagan features del agua para la cacería de fps. `4` OCULTA el grupo
+  // entero con `visible=false` — sin desmontar/dispose (la lección del crash de D133); oculto, los reflectores
+  // tampoco corren (su updateBefore no se invoca si el mesh no se dibuja).
+  const devV = useSyncExternalStore(subscribeWaterDev, waterDevVersion);
+  void devV; // fuerza el re-render del grupo al toggler (los hijos se re-hornean con su propia suscripción)
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === '4') toggleWaterDev('water');
+      else if (e.key === '5') toggleWaterDev('waves');
+      else if (e.key === '7') toggleWaterDev('depthRead');
+      else if (e.key === '8') toggleWaterDev('foam'); // ⭐ D141: la espuma arranca OFF; esta tecla la ENCIENDE
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   return (
-    <>
+    <group visible={waterDev.water}>
       {LAKES.map((lake, i) => (
         <WaterBody key={i} lake={lake} />
       ))}
       <RiverWater />
       <RiverRocks />
-    </>
+    </group>
   );
 }

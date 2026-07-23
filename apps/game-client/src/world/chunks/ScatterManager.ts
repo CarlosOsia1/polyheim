@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { hexToRGB, SEASON_STRENGTH, type RGB } from '@polyheim/atmosphere';
 import { CHUNK_SIZE } from '@polyheim/terrain';
+import { DETAIL_FADE_START, DETAIL_FADE_END } from '../lod';
 import { bakeFoliageTint, bakeRockTint, createFoliageMaterial, createRockMaterial } from '../scatter/scatterMaterial';
 import { placeScatterInto, type ScatterItem } from './scatterPlacement';
 import { SPECIES, type SpeciesDef } from './scatterSpecies';
@@ -32,8 +33,10 @@ import { SPECIES, type SpeciesDef } from './scatterSpecies';
 const LOAD_RADIUS = 3;
 const KEEP_RADIUS = 4;
 const CAPACITY = 4096;
-const FADE_START = 120;
-const FADE_END = 165;
+// Umbral de detalle COMPARTIDO con el agua (lod.ts, D137): el bosque se desvanece en la MISMA línea donde el
+// agua se congela/adelgaza — una sola transición perceptual y un solo número que ajustar.
+const FADE_START = DETAIL_FADE_START;
+const FADE_END = DETAIL_FADE_END;
 const MAX_BUILDS_PER_UPDATE = 4;
 
 const UP = new THREE.Vector3(0, 1, 0);
