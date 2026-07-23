@@ -148,6 +148,12 @@ Electron (D106). Luego **F2** (combate/parry EN RED — el riesgo nº1 de diseñ
 - ~~✅ **P-T5. Región inicial** — RESUELTA (→ G6): NA-Este/Miami única al
   lanzamiento (Colombia ~50–80 ms); multi-región post-v1 si la población paga.~~
 - 🟢 **P-T6. Costos de infraestructura aceptables/mes.**
+- 🟠 **P-T9. Canal WebRTC en PRODUCCIÓN (D148, S10).** El hot path ya corre por DataChannel
+  no-confiable con fallback WS. Para que levante FUERA de LAN faltan: (a) **STUN/TURN** por
+  config (¿coturn propio en el mismo Miami de G6, o servicio?); (b) medir % de jugadores tras
+  NAT/firewall que caen a WS y si el fallback les basta; (c) **cuantización q16** del DELTA
+  cuando el hub crezca hacia 250 (doc 22 §10 — hoy f64 a propósito por la reconciliación bit a
+  bit, SHD-02). Decidir en F2 cuando el netcode de combate lo exija.
 - ~~✅ **P-T7. Framework de la app cliente** — RESUELTA: **Vite + React + R3F +
   Electron** (recomendación de Claude aprobada por Carlos; → D106). Electron se
   cablea más adelante en F1.~~

@@ -13,7 +13,7 @@
  * se implementa cuando se MIDA que la banda real supera el presupuesto, no antes.
  */
 
-import { C2S, S2C } from './opcodes';
+import { C2S, S2C, isRtcSignalKind } from './opcodes';
 import { asEntityId } from '../domain/ids';
 import { isVoiceSignalKind } from './voiceState';
 import { safeWeatherFromWire } from './schemas/atmosphere';
@@ -179,6 +179,24 @@ export function encode(msg: NetMessage): Uint8Array {
       w.u8(msg.sprint ? 1 : 0); // bit de sprint (Ctrl) — server-authoritative
       w.u8(msg.jump ? 1 : 0); // bit de salto (v10, D115) — FLANCO latido; el server valida el suelo
       break;
+    case C2S.INPUT_BUNDLE:
+      // D148: los últimos N inputs pendientes, redundantes (canal no-confiable). Mismo layout que
+      // INPUT por registro, precedidos por el conteo (u8: el bundle se capa muy por debajo de 255).
+      w.u8(msg.inputs.length);
+      for (const i of msg.inputs) {
+        w.u32(i.seq);
+        w.i8(i.f);
+        w.i8(i.r);
+        w.f64(i.yaw);
+        w.f64(i.dtMs);
+        w.u8(i.sprint ? 1 : 0);
+        w.u8(i.jump ? 1 : 0);
+      }
+      break;
+    case C2S.RTC_SIGNAL:
+      w.u8(msg.kind);
+      w.str(msg.payload);
+      break;
     case C2S.PING:
       w.f64(msg.t);
       break;
@@ -277,6 +295,10 @@ export function encode(msg: NetMessage): Uint8Array {
       w.u32(msg.id);
       w.u8(msg.flags);
       break;
+    case S2C.RTC_SIGNAL:
+      w.u8(msg.kind);
+      w.str(msg.payload);
+      break;
     case S2C.ERROR:
       w.u8(msg.code);
       w.str(msg.message);
@@ -315,6 +337,28 @@ export function decode<T extends NetMessage = NetMessage>(
         // y se difunde a todos por DELTA. Rechazar el frame es la validación de borde de §5.
         if (!Number.isFinite(yaw) || !Number.isFinite(dtMs)) return null;
         return { op, seq, f, r, yaw, dtMs, sprint, jump } as T;
+      }
+      case C2S.INPUT_BUNDLE: {
+        const n = rd.u8();
+        const inputs = [];
+        for (let i = 0; i < n; i++) {
+          const seq = rd.u32();
+          const f = rd.i8();
+          const r = rd.i8();
+          const yaw = rd.f64();
+          const dtMs = rd.f64();
+          const sprint = rd.u8() === 1;
+          const jump = rd.u8() === 1;
+          // La MISMA validación de borde que INPUT: un f64 no finito envenena la sim → frame fuera.
+          if (!Number.isFinite(yaw) || !Number.isFinite(dtMs)) return null;
+          inputs.push({ seq, f, r, yaw, dtMs, sprint, jump });
+        }
+        return { op, inputs } as T;
+      }
+      case C2S.RTC_SIGNAL: {
+        const kind = rd.u8();
+        if (!isRtcSignalKind(kind)) return null;
+        return { op, kind, payload: rd.str() } as T;
       }
       case C2S.PING:
         return { op, t: rd.f64() } as T;
@@ -428,6 +472,11 @@ export function decode<T extends NetMessage = NetMessage>(
       }
       case S2C.VOICE_STATE:
         return { op, id: asEntityId(rd.u32()), flags: rd.u8() } as T;
+      case S2C.RTC_SIGNAL: {
+        const kind = rd.u8();
+        if (!isRtcSignalKind(kind)) return null;
+        return { op, kind, payload: rd.str() } as T;
+      }
       case S2C.ERROR:
         return { op, code: rd.u8(), message: rd.str() } as T;
       default:

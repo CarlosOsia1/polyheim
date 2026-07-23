@@ -21,6 +21,8 @@ export type Conn = {
   helloTimer?: ReturnType<typeof setTimeout>; // cierra el socket si no llega HELLO a tiempo
   chat?: TokenBucket; // anti-spam de chat (creado al primer mensaje)
   voiceBucket?: TokenBucket; // anti-flood del signaling de voz
+  /** Canal de juego WebRTC (D148): peer + datachannel del HOT PATH. Ausente = WS-only (fallback). */
+  rtc?: import('./rtc').ConnRtc;
 };
 
 export type World = {

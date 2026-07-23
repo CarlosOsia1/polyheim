@@ -20,6 +20,7 @@ import {
   WireErrorCode,
   normalizeChat,
   PROTOCOL_VERSION,
+  RtcSignalKind,
   TICK_MS,
   DEFAULT_WORLD_ID,
   DEFAULT_WORLD_SEED,
@@ -29,6 +30,7 @@ import {
   MAX_VOICE_PAYLOAD_BYTES,
   asEntityId,
   type S2CMessage,
+  type C2SMessage,
   type VoiceSignalKind,
   type EntityState,
 } from '@polyheim/shared';
@@ -62,6 +64,7 @@ export type Sample = {
   vx: number;
   vz: number;
   y?: number;
+  vy?: number; // D148: reconstruye la parábola del salto (Hermite vertical) en vez de acordarla
   grounded?: boolean;
   swimming?: boolean;
 };
@@ -84,6 +87,9 @@ const BUFFER_MAX = 30;
  *  velocidad del cable hasta este tope y luego se congela. Estándar de la industria (Source ~0.25 s);
  *  corto para no dispararse lejos ante un stall real. */
 const EXTRAP_MAX_S = 0.2;
+/** Máx. de inputs pendientes re-enviados por INPUT_BUNDLE (D148): redundancia para el canal
+ *  no-confiable — si se pierde un datagrama, los próximos re-traen esos seqs (Quake-style). */
+const INPUT_BUNDLE_MAX = 8;
 /** Tope de inputs sin confirmar. Si el server deja de emitir DELTA con el WS abierto, `pending`
  *  crecería a ritmo de frame y el replay de reconciliación sería O(n)/frame; se descartan los
  *  más viejos (ya nunca se van a confirmar). Holgado: ~4 s a 60 fps. */
@@ -100,6 +106,7 @@ function copySample(s: Sample, out: Sample): void {
   out.vx = s.vx;
   out.vz = s.vz;
   out.y = s.y;
+  out.vy = s.vy;
   out.grounded = s.grounded;
   out.swimming = s.swimming;
 }
@@ -202,8 +209,10 @@ export class NetClient {
   private wantConnected = false;
   private attempts = 0;
   private seq = 0;
-  /** Inputs enviados aún NO confirmados por el server (se re-aplican en la reconciliación). */
-  pending: { seq: number; f: number; r: number; yaw: number; dt: number; sprint: boolean; jump: boolean }[] = [];
+  /** Inputs enviados aún NO confirmados por el server (se re-aplican en la reconciliación).
+   *  `dtMs` guarda el valor EXACTO del cable (D148): el INPUT_BUNDLE re-manda esos mismos bits →
+   *  el server integra dtMs/1000 idéntico al replay local (bit a bit, como el INPUT simple). */
+  pending: { seq: number; f: number; r: number; yaw: number; dt: number; dtMs: number; sprint: boolean; jump: boolean }[] = [];
   ackSeq = 0; // último seq que el server confirmó haber procesado (del DELTA)
   private resumeToken: string | null = ssGet(SS_TOKEN); // re-adoptar la entidad (sobrevive al reload)
   private epoch = 0; // invalida intentos de conexión en vuelo (StrictMode / carreras async)
@@ -222,6 +231,13 @@ export class NetClient {
   private jitterMs = 0; // EWMA de la desviación de llegada (dimensiona el delay)
   private interpDelayMs = INTERP_DELAY_MAX_MS; // arranca conservador; converge al jitter real
 
+  // ── Canal de juego WebRTC (D148): hot path (INPUT↑/DELTA↓) por datachannel NO-CONFIABLE y sin
+  //    orden; el WS queda de canal de CONTROL y de fallback transparente. `lastDeltaTick` descarta
+  //    DELTAs fuera de orden (posibles solo en el datachannel; por WS es un no-op).
+  private pc: RTCPeerConnection | null = null;
+  private dc: RTCDataChannel | null = null;
+  private lastDeltaTick = 0;
+
   connect(): void {
     if (this.wantConnected) return;
     this.wantConnected = true;
@@ -234,6 +250,7 @@ export class NetClient {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     this.stopPing();
+    this.stopRtc(); // D148: el canal de juego muere con la sesión
     this.ws?.close();
     this.ws = null;
     this.selfId = null;
@@ -288,6 +305,7 @@ export class NetClient {
   private onClose(): void {
     this.ws = null;
     this.stopPing();
+    this.stopRtc(); // D148: sin WS de control no hay peer válido; el próximo WELCOME re-negocia
     if (this.wantConnected) this.scheduleReconnect();
     else this.publish('idle');
   }
@@ -340,6 +358,8 @@ export class NetClient {
         this.tickOffsetInited = false;
         this.jitterMs = 0;
         this.interpDelayMs = INTERP_DELAY_MAX_MS;
+        this.lastDeltaTick = 0; // el conteo de ticks puede reiniciar con el server (D148)
+        this.startRtc(); // canal de juego WebRTC: se (re)negocia por el WS recién autenticado
         this.onReset?.(); // cierra las PCs de voz (la roster puede traer ids nuevos)
         resetAux(); // limpia voz/burbujas de la sesión anterior
         for (const e of msg.entities) {
@@ -356,6 +376,10 @@ export class NetClient {
         break;
       }
       case S2C.DELTA: {
+        // Dedup/orden (D148): por el datachannel los DELTA pueden llegar FUERA DE ORDEN — uno más
+        // viejo que el último aplicado se descarta entero (por WS esto es un no-op: TCP ordena).
+        if (msg.tick <= this.lastDeltaTick) break;
+        this.lastDeltaTick = msg.tick;
         // ── Timeline del server (D147): el sample se sella con el TICK, no con la hora de llegada.
         const tMs = msg.tick * TICK_MS;
         this.observeTick(tMs);
@@ -371,7 +395,7 @@ export class NetClient {
             this.remotes.set(e.id, r);
             this.publish();
           }
-          r.buffer.push({ t: tMs, x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, grounded: e.grounded, swimming: e.swimming });
+          r.buffer.push({ t: tMs, x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, swimming: e.swimming });
           if (r.buffer.length > BUFFER_MAX) r.buffer.shift();
         }
         // Reconciliación: descartar los inputs que el server ya confirmó (seq <= ackSeq).
@@ -433,6 +457,11 @@ export class NetClient {
         reportServerOffset(msg.serverTime + rtt / 2 - Date.now());
         break;
       }
+      case S2C.RTC_SIGNAL: {
+        // Signaling del canal de juego (D148): answer/ice del server, por el WS.
+        void this.onRtcSignal(msg.kind, msg.payload);
+        break;
+      }
       default:
         break;
     }
@@ -444,9 +473,26 @@ export class NetClient {
     // El server integra `dtMs / 1000`; el replay local debe usar EXACTAMENTE ese mismo valor
     // (dt*1000/1000 difiere de dt en ~1 ulp a veces) — autoridad y predicción, bit a bit (QA M5).
     const dtMs = dt * 1000;
-    this.pending.push({ seq: this.seq, f, r, yaw, dt: dtMs / 1000, sprint, jump }); // replay de reconciliación
+    this.pending.push({ seq: this.seq, f, r, yaw, dt: dtMs / 1000, dtMs, sprint, jump }); // replay de reconciliación
     // Cap del backlog: si el server dejó de confirmar (stall), no dejar crecer `pending` sin fin.
     if (this.pending.length > MAX_PENDING) this.pending.splice(0, this.pending.length - MAX_PENDING);
+    // Canal de juego (D148): con el datachannel VIVO, el input va en un BUNDLE redundante (los
+    // últimos ≤INPUT_BUNDLE_MAX pendientes) por el canal no-confiable — un datagrama perdido no
+    // deja hueco (el próximo re-trae esos seqs y el server dedupa). Sin datachannel: WS clásico.
+    if (this.dc && this.dc.readyState === 'open') {
+      const from = Math.max(0, this.pending.length - INPUT_BUNDLE_MAX);
+      const inputs = [];
+      for (let i = from; i < this.pending.length; i++) {
+        const p = this.pending[i]!;
+        inputs.push({ seq: p.seq, f: p.f, r: p.r, yaw: p.yaw, dtMs: p.dtMs, sprint: p.sprint, jump: p.jump });
+      }
+      try {
+        this.dc.send(encode({ op: C2S.INPUT_BUNDLE, inputs }) as Uint8Array<ArrayBuffer>);
+        return;
+      } catch {
+        // canal moribundo: cae al WS de abajo; el onclose del dc lo limpiará
+      }
+    }
     this.ws.send(encode({ op: C2S.INPUT, seq: this.seq, f, r, yaw, dtMs, sprint, jump }));
   }
 
@@ -472,10 +518,92 @@ export class NetClient {
     this.ws.send(encode({ op: C2S.VOICE_STATE, flags }));
   }
 
+  // ── Canal de juego WebRTC (D148) ──────────────────────────────────────────────────────────────
+
+  /** ¿Por dónde viaja el hot path AHORA? (observabilidad: PerfHUD). */
+  get transport(): 'rtc' | 'ws' {
+    return this.dc?.readyState === 'open' ? 'rtc' : 'ws';
+  }
+
+  /** Abre el peer y OFRECE el datachannel de juego (no-confiable, sin orden). Si el entorno no
+   *  tiene WebRTC (Node del verify, navegador capado) o la negociación muere, se queda en WS. */
+  private startRtc(): void {
+    if (typeof RTCPeerConnection === 'undefined') return; // entorno sin WebRTC → WS-only
+    this.stopRtc();
+    try {
+      const pc = new RTCPeerConnection(); // sin STUN: dev/LAN; servers ICE llegan por config en F2
+      this.pc = pc;
+      const dc = pc.createDataChannel('game', { ordered: false, maxRetransmits: 0 });
+      dc.binaryType = 'arraybuffer';
+      dc.onopen = () => {
+        if (this.pc === pc) this.dc = dc;
+      };
+      dc.onclose = () => {
+        if (this.dc === dc) this.dc = null; // fallback silencioso a WS
+      };
+      dc.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) this.onMessage(ev.data);
+      };
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate?.candidate)
+          this.wsSend({
+            op: C2S.RTC_SIGNAL,
+            kind: RtcSignalKind.ICE,
+            payload: JSON.stringify({ candidate: ev.candidate.candidate, mid: ev.candidate.sdpMid ?? '0' }),
+          });
+      };
+      void pc
+        .createOffer()
+        .then(async (offer) => {
+          await pc.setLocalDescription(offer);
+          if (this.pc !== pc) return; // reemplazado durante el await (reconexión)
+          this.wsSend({ op: C2S.RTC_SIGNAL, kind: RtcSignalKind.OFFER, payload: JSON.stringify({ sdp: offer.sdp }) });
+        })
+        .catch(() => this.stopRtc());
+    } catch {
+      this.stopRtc(); // WebRTC presente pero inoperante: WS sigue mandando
+    }
+  }
+
+  private stopRtc(): void {
+    this.dc = null;
+    if (this.pc) {
+      try {
+        this.pc.close();
+      } catch {
+        /* ya cerrado */
+      }
+      this.pc = null;
+    }
+  }
+
+  /** Answer/ICE del server (por WS). Cualquier fallo deja el fallback WS intacto. */
+  private async onRtcSignal(kind: number, payload: string): Promise<void> {
+    const pc = this.pc;
+    if (!pc) return;
+    try {
+      if (kind === RtcSignalKind.ANSWER) {
+        const parsed = JSON.parse(payload) as { sdp?: string };
+        if (typeof parsed.sdp === 'string') await pc.setRemoteDescription({ type: 'answer', sdp: parsed.sdp });
+      } else if (kind === RtcSignalKind.ICE) {
+        const parsed = JSON.parse(payload) as { candidate?: string; mid?: string };
+        if (typeof parsed.candidate === 'string')
+          await pc.addIceCandidate({ candidate: parsed.candidate, sdpMid: parsed.mid ?? '0' });
+      }
+    } catch {
+      /* negociación rota: el dc jamás abre y el WS sigue siendo el camino */
+    }
+  }
+
+  /** Envío por el WS de control (helper de los signaling). */
+  private wsSend(msg: C2SMessage): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encode(msg));
+  }
+
   /** Sample-semilla de un EntityState (WELCOME/JOIN): sellado al último tick conocido — entra a la
    *  MISMA timeline que los DELTA que siguen (con 0 el clamp de sampleRemote lo sirve igual). */
   private seedSample(e: EntityState): Sample {
-    return { t: this.lastTickMs, x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, grounded: e.grounded, swimming: e.swimming };
+    return { t: this.lastTickMs, x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, swimming: e.swimming };
   }
 
   /**
@@ -544,14 +672,31 @@ export class NetClient {
         const span = Math.max(1, b.t - a.t);
         const k = (renderTime - a.t) / span;
         out.t = renderTime;
-        out.x = a.x + (b.x - a.x) * k;
-        out.z = a.z + (b.z - a.z) * k;
+        // HERMITE cúbica (D148, patrón Source): posición + velocidad en ambos extremos definen la
+        // curva real del movimiento, no la cuerda. A 20 Hz la lineal cortaba las esquinas (giros) y
+        // aplanaba la parábola del salto; la cúbica pasa por los mismos puntos con la MISMA suavidad
+        // que la sim. h00/h10/h01/h11 = base estándar; las velocidades van en m/s → ×(span/1000).
+        const k2 = k * k;
+        const k3 = k2 * k;
+        const h00 = 2 * k3 - 3 * k2 + 1;
+        const h10 = k3 - 2 * k2 + k;
+        const h01 = -2 * k3 + 3 * k2;
+        const h11 = k3 - k2;
+        const dtS = span / 1000;
+        out.x = h00 * a.x + h10 * a.vx * dtS + h01 * b.x + h11 * b.vx * dtS;
+        out.z = h00 * a.z + h10 * a.vz * dtS + h01 * b.z + h11 * b.vz * dtS;
         // Velocidad del CABLE interpolada (D147): la señal que anima al remoto (bob/lean/heading) —
         // suave por construcción, igual que la del jugador local (nunca derivar de la posición).
         out.vx = a.vx + (b.vx - a.vx) * k;
         out.vz = a.vz + (b.vz - a.vz) * k;
-        // v10: altura del salto interpolada (chorda la parábola a 20 Hz; Hermite con vy = mejora de P4).
-        out.y = (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * k;
+        // v10: altura del salto (D148: la parábola ya no se acuerda — se reconstruye con vy cuando
+        // AMBOS extremos están en el aire; en suelo la y del caller la pisa el relieve igual).
+        const ay = a.y ?? 0;
+        const by = b.y ?? 0;
+        out.y =
+          a.grounded === false && b.grounded === false && a.vy !== undefined && b.vy !== undefined
+            ? h00 * ay + h10 * a.vy * dtS + h01 * by + h11 * b.vy * dtS
+            : ay + (by - ay) * k;
         out.grounded = (a.grounded ?? true) && (b.grounded ?? true); // en el aire si CUALQUIER extremo lo está
         out.swimming = (k < 0.5 ? a.swimming : b.swimming) ?? false; // booleano: el extremo más cercano
         // Yaw es un ángulo: interpolar por el ARCO CORTO (normalizar el delta a [-π, π]). Sin esto,

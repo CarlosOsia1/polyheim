@@ -45,6 +45,34 @@ test('round-trip INPUT (bits de sprint y salto, v10)', () => {
   assert.deepEqual(decode(encode(walk)), walk);
 });
 
+test('round-trip INPUT_BUNDLE (D148: ráfaga redundante del canal no-confiable)', () => {
+  const msg = {
+    op: C2S.INPUT_BUNDLE,
+    inputs: [
+      { seq: 10, f: 1, r: 0, yaw: 0.5, dtMs: 16.6, sprint: false, jump: false },
+      { seq: 11, f: 1, r: -1, yaw: 0.6, dtMs: 16.7, sprint: true, jump: true },
+    ],
+  };
+  assert.deepEqual(decode(encode(msg)), msg);
+  // Vacío (arranque): válido.
+  const empty = { op: C2S.INPUT_BUNDLE, inputs: [] };
+  assert.deepEqual(decode(encode(empty)), empty);
+  // Un dtMs no finito envenena la sim → frame entero rechazado (misma regla que INPUT).
+  const poison = { op: C2S.INPUT_BUNDLE, inputs: [{ seq: 12, f: 1, r: 0, yaw: NaN, dtMs: 16, sprint: false, jump: false }] };
+  assert.equal(decode(encode(poison)), null);
+});
+
+test('round-trip RTC_SIGNAL C2S/S2C (D148: signaling del canal de juego)', () => {
+  const offer = { op: C2S.RTC_SIGNAL, kind: 1, payload: '{"sdp":"v=0..."}' };
+  assert.deepEqual(decode(encode(offer as never)), offer);
+  const answer = { op: S2C.RTC_SIGNAL, kind: 2, payload: '{"sdp":"v=0..."}' };
+  assert.deepEqual(decode(encode(answer as never)), answer);
+  // kind fuera del contrato → frame rechazado.
+  const bad = encode(offer as never);
+  bad[1] = 9; // pisa el kind
+  assert.equal(decode(bad), null);
+});
+
 test('round-trip WELCOME y DELTA con entidades', () => {
   const welcome: WelcomeMsg = {
     op: S2C.WELCOME,

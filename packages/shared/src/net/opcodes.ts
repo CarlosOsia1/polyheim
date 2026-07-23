@@ -15,6 +15,11 @@ export const C2S = {
   VOICE_SIGNAL: 0x08,
   BYE: 0x09,
   VOICE_STATE: 0x0a,
+  /** Signaling del canal de juego WebRTC (D148): offer/ice del cliente, tunelizado por el WS. */
+  RTC_SIGNAL: 0x0b,
+  /** Ráfaga REDUNDANTE de inputs (D148): los últimos N pendientes — el canal no-confiable pierde
+   *  paquetes y el server dedupa por seq. Viaja por el datachannel (y es válido también por WS). */
+  INPUT_BUNDLE: 0x0c,
 } as const;
 
 export const S2C = {
@@ -30,8 +35,21 @@ export const S2C = {
   VOICE_STATE: 0x8a,
   VOICE_SIGNAL: 0x8b, // NOTA: el par de VOICE_SIGNAL es 0x8b, NO 0x88 (ese es ATMOSPHERE_UPDATE)
   PRESENCE: 0x8c,
+  /** Signaling del canal de juego WebRTC (D148): answer/ice del server, tunelizado por el WS. */
+  RTC_SIGNAL: 0x8d,
   ERROR: 0x8e,
 } as const;
+
+/** Tipos de mensaje de signaling del canal WebRTC (D148). Numéricos por compacidad en el cable. */
+export const RtcSignalKind = {
+  OFFER: 1,
+  ANSWER: 2,
+  ICE: 3,
+} as const;
+export type RtcSignalKindValue = (typeof RtcSignalKind)[keyof typeof RtcSignalKind];
+export function isRtcSignalKind(v: number): v is RtcSignalKindValue {
+  return v === 1 || v === 2 || v === 3;
+}
 
 export type C2SOpcode = (typeof C2S)[keyof typeof C2S];
 export type S2COpcode = (typeof S2C)[keyof typeof S2C];

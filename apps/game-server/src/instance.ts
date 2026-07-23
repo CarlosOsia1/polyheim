@@ -11,6 +11,8 @@ import {
   INSTANCE_CAPACITY,
   AOI_ENTER_M,
   AOI_EXIT_M,
+  MAX_QUEUED_INPUTS,
+  MAX_INPUT_DT_S,
   SIM_BANK_CAP_S,
   SIM_BANK_REFILL_RATE,
   TICK_MS,
@@ -33,10 +35,22 @@ export type EntityRuntime = {
   state: EntityState;
   inputs: QueuedInput[]; // COLA de inputs pendientes (por seq); se procesa hasta el crédito por tick
   lastSeq: number; // último seq PROCESADO = ackSeq → reconciliación con input replay
+  /** Seq más ALTO encolado (D148): dedup O(1) del INPUT_BUNDLE redundante que llega por el canal
+   *  no-confiable (cada bundle re-manda los últimos inputs; los ya vistos se descartan aquí). */
+  maxQueuedSeq: number;
   simBank: number; // crédito de tiempo simulado (token bucket anti speed-hack, QA M5)
   token: string; // resume token: re-adoptar la entidad en una reconexión (grace window)
   disconnected: boolean; // true mientras espera reconexión (no la borramos de inmediato)
   voiceFlags: number; // último estado de voz (mic/hablando/sordo) → sync al que entra
+  /** ¿El estado cambió desde el último DELTA difundido? (D148, delta-skip): un jugador quieto NO
+   *  viaja cada tick — el keepalive de 1 Hz lo refresca. ACUMULA entre steps (catch-up) y lo limpia
+   *  el loop tras difundir (`clearDirty`). Nace true (el primer DELTA siempre lo lleva). */
+  dirty: boolean;
+  /** HISTORIAL de posiciones (D148, fundación de lag compensation / favor-the-defender G6): anillo
+   *  de las últimas HISTORY_LEN posiciones (una por tick). F2 validará golpes REBOBINANDO al blanco
+   *  a lo que el atacante veía (interp delay + RTT/2, cap LAG_COMP_MAX_MS) — patrón Valve/Overwatch. */
+  history: { t: number; x: number; z: number; y: number }[];
+  historyHead: number; // índice del PRÓXIMO slot a escribir (el anillo pisa el más viejo)
   // La gracia de coyote/buffer del salto (airTime/jumpBuffer/jumpHeld) vive en `state` (EntityState) y VIAJA
   // por red desde v11 (D115 P4): la reconciliación del cliente la siembra del ANCLA en vez de reconstruir
   // Infinity → sin pop cuando el ancla está en el aire. `grounded` se sigue derivando cada tick; y/vy también viajan.
@@ -44,6 +58,12 @@ export type EntityRuntime = {
 
 const AOI_ENTER_SQ = AOI_ENTER_M * AOI_ENTER_M;
 const AOI_EXIT_SQ = AOI_EXIT_M * AOI_EXIT_M;
+/** Largo del anillo de historial de lag compensation (D148): 32 ticks a 20 Hz = 1.6 s — cubre el
+ *  rewind máximo (LAG_COMP_MAX_MS) con margen. Preasignado por entidad (cero alloc por tick). */
+const HISTORY_LEN = 32;
+/** Cap del rewind de lag compensation (ms) — estándar de la industria (Source ~200-250 ms): más allá,
+ *  el favor-the-defender castigaría a los demás por un ping extremo. Lo usará el combate (F2). */
+export const LAG_COMP_MAX_MS = 250;
 /** Radio (m) para juntar árboles-obstáculo alrededor del jugador (cubre el paso de un input + el alcance
  *  de colisión; con caché por chunk es barato). Los árboles del mundo son SÓLIDOS igual que los del claro. */
 const COLLIDER_CULL_M = 3;
@@ -53,6 +73,8 @@ const CLARO_OBSTACLE_RANGE_SQ = 60 * 60;
 export class Instance {
   readonly id: string;
   readonly entities = new Map<EntityId, EntityRuntime>();
+  /** Reloj de simulación (ms; avanza TICK_MS por step): timeline del historial de lag comp (D148). */
+  private simTimeMs = 0;
   /** viewerId → ids de entidades actualmente visibles para ese viewer (AOI con histéresis). */
   private readonly visible = new Map<EntityId, Set<EntityId>>();
   // Reutilizado en step() (cero asignaciones/tick). v10: incluye el eje vertical + caché de coyote/buffer;
@@ -102,14 +124,21 @@ export class Instance {
   ): EntityRuntime {
     // v10: nace PEGADO al terreno (y = altura del suelo si hay sampler; 0 en tests 2D), grounded.
     const y = this.sampler ? this.sampler(spawn.x, spawn.z) : 0;
+    // Anillo de historial preasignado y sembrado con el spawn (D148): consultable desde el tick 1.
+    const history: EntityRuntime['history'] = [];
+    for (let i = 0; i < HISTORY_LEN; i++) history.push({ t: this.simTimeMs, x: spawn.x, z: spawn.z, y });
     const rt: EntityRuntime = {
       state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false },
       inputs: [],
       lastSeq: 0,
+      maxQueuedSeq: 0,
       simBank: SIM_BANK_CAP_S, // arranca lleno: los primeros inputs entran sin espera
       token,
       disconnected: false,
       voiceFlags: 0,
+      dirty: true,
+      history,
+      historyHead: 0,
     };
     this.entities.set(id, rt);
     return rt;
@@ -129,12 +158,24 @@ export class Instance {
 
   /** Avanza la simulación un tick: procesa inputs por entidad hasta el crédito del token bucket. */
   step(): void {
+    this.simTimeMs += TICK_MS;
     for (const rt of this.entities.values()) {
       // Refill del crédito de simulación SIEMPRE (aunque no haya inputs): el bucket sigue el reloj
       // del server, no la llegada de paquetes.
       rt.simBank = Math.min(SIM_BANK_CAP_S, rt.simBank + (TICK_MS / 1000) * SIM_BANK_REFILL_RATE);
       if (rt.inputs.length === 0) continue; // sin inputs este tick → la entidad no avanza
       rt.inputs.sort((a, b) => a.seq - b.seq);
+      // Delta-skip (D148): foto del estado ANTES de procesar — si nada cambió (jugador quieto que
+      // late f=0 a 60 Hz), la entidad NO viaja en el DELTA de este tick (el keepalive 1 Hz cubre).
+      const px = rt.state.x;
+      const pz = rt.state.z;
+      const py = rt.state.y;
+      const pyaw = rt.state.yaw;
+      const pvx = rt.state.vx;
+      const pvz = rt.state.vz;
+      const pvy = rt.state.vy;
+      const pground = rt.state.grounded;
+      const pswim = rt.state.swimming;
       this.scratch.x = rt.state.x;
       this.scratch.z = rt.state.z;
       this.scratch.vx = rt.state.vx;
@@ -177,9 +218,92 @@ export class Instance {
         rt.state.airTime = this.scratch.airTime ?? 0;
         rt.state.jumpBuffer = this.scratch.jumpBuffer ?? Infinity;
         rt.state.jumpHeld = this.scratch.jumpHeld ?? false;
-      rt.state.swimming = this.scratch.swimming ?? false;
+        rt.state.swimming = this.scratch.swimming ?? false;
+        // Dirty ACUMULA hasta el próximo DELTA difundido (clearDirty) — con catch-up de varios steps
+        // por difusión, un cambio en el step 1 no se pierde si el step 2 quedó quieto. (airTime/
+        // jumpBuffer no se comparan: solo cambian en el aire, y en el aire y/vy cambian sí o sí.)
+        rt.dirty =
+          rt.dirty ||
+          rt.state.x !== px ||
+          rt.state.z !== pz ||
+          rt.state.y !== py ||
+          rt.state.yaw !== pyaw ||
+          rt.state.vx !== pvx ||
+          rt.state.vz !== pvz ||
+          rt.state.vy !== pvy ||
+          rt.state.grounded !== pground ||
+          rt.state.swimming !== pswim;
       }
     }
+    // Historial de lag comp (D148): UNA posición por tick y por entidad, DESPUÉS de simular (el
+    // slot t=N guarda el estado que el tick N produjo — lo que un cliente puede haber VISTO).
+    // También quieto: el rewind de F2 debe encontrar el instante aunque el blanco no se moviera.
+    for (const rt of this.entities.values()) {
+      const slot = rt.history[rt.historyHead]!;
+      slot.t = this.simTimeMs;
+      slot.x = rt.state.x;
+      slot.z = rt.state.z;
+      slot.y = rt.state.y;
+      rt.historyHead = (rt.historyHead + 1) % HISTORY_LEN;
+    }
+  }
+
+  /** Limpia los flags de delta-skip tras DIFUNDIR (D148). La llama el loop, no step(). */
+  clearDirty(): void {
+    for (const rt of this.entities.values()) rt.dirty = false;
+  }
+
+  /**
+   * Encola un input del cliente (D148: PUERTA ÚNICA para el INPUT del WS y el INPUT_BUNDLE del
+   * datachannel — misma validación/anti-cheat/dedup vengan por donde vengan). Dedup O(1) por
+   * `maxQueuedSeq` (el bundle es REDUNDANTE a propósito: los seqs repetidos caen aquí); clamp del
+   * dt (anti speed-hack) y normalización de yaw SIN bucles (un yaw=1e9 con while sería DoS).
+   */
+  enqueueInput(id: EntityId, msg: { seq: number; f: number; r: number; yaw: number; dtMs: number; sprint?: boolean; jump?: boolean }): void {
+    const rt = this.entities.get(id);
+    if (!rt) return;
+    if (msg.seq <= rt.lastSeq || msg.seq <= rt.maxQueuedSeq || rt.inputs.length >= MAX_QUEUED_INPUTS) return;
+    const dt = Math.min(MAX_INPUT_DT_S, Math.max(0, msg.dtMs / 1000));
+    const yaw = Math.atan2(Math.sin(msg.yaw), Math.cos(msg.yaw));
+    rt.maxQueuedSeq = msg.seq;
+    rt.inputs.push({ seq: msg.seq, f: msg.f, r: msg.r, yaw, dt, sprint: msg.sprint, jump: msg.jump });
+  }
+
+  /**
+   * Posición de una entidad hace `ageMs` milisegundos (D148 — la consulta de LAG COMPENSATION que
+   * usará el combate F2, favor-the-defender G6): interpola linealmente el anillo de historial en
+   * `simTime − ageMs`, con `ageMs` capado a LAG_COMP_MAX_MS y al fondo del anillo. `out` se muta
+   * (cero asignaciones). Devuelve false si la entidad no existe.
+   */
+  stateAt(id: EntityId, ageMs: number, out: { x: number; z: number; y: number }): boolean {
+    const rt = this.entities.get(id);
+    if (!rt) return false;
+    const age = Math.min(Math.max(0, ageMs), LAG_COMP_MAX_MS);
+    const targetT = this.simTimeMs - age;
+    // El anillo va del más viejo (head) al más nuevo (head−1). Busca el par que encierra targetT.
+    let prev: EntityRuntime['history'][number] | null = null;
+    for (let i = 0; i < HISTORY_LEN; i++) {
+      const s = rt.history[(rt.historyHead + i) % HISTORY_LEN]!;
+      if (s.t >= targetT) {
+        if (prev === null || s.t === prev.t) {
+          out.x = s.x;
+          out.z = s.z;
+          out.y = s.y;
+        } else {
+          const k = (targetT - prev.t) / (s.t - prev.t);
+          out.x = prev.x + (s.x - prev.x) * k;
+          out.z = prev.z + (s.z - prev.z) * k;
+          out.y = prev.y + (s.y - prev.y) * k;
+        }
+        return true;
+      }
+      prev = s;
+    }
+    // targetT es MÁS nuevo que todo el anillo (edge: aún sin steps): estado actual.
+    out.x = rt.state.x;
+    out.z = rt.state.z;
+    out.y = rt.state.y;
+    return true;
   }
 
   /**
@@ -250,16 +374,19 @@ export class Instance {
 
   /**
    * Entidades que van en el DELTA de `viewerId`: siempre la propia (el cliente lee su
-   * estado autoritativo para reconciliar) + las visibles por AOI. En F0 el claro entero
-   * cae dentro del AOI, así que no excluye a nadie; el mecanismo queda listo para hubs llenos.
+   * estado autoritativo para reconciliar) + las visibles por AOI. Con `includeIdle=false`
+   * (D148, delta-compression): las visibles SIN cambios desde la última difusión se OMITEN
+   * (un jugador quieto no viaja 20 veces/s); el loop pasa true 1 vez/s como keepalive.
+   * La PROPIA entidad viaja SIEMPRE (ancla de reconciliación + ackSeq).
    */
-  visibleDeltaFor(viewerId: EntityId): DeltaEntity[] {
+  visibleDeltaFor(viewerId: EntityId, includeIdle = true): DeltaEntity[] {
     const set = this.visible.get(viewerId);
     // Reutiliza el buffer + los objetos DeltaEntity (cero asignaciones/tick con roster estable, §7).
     // El consumidor (loop: encode) lee el array SINCRÓNICAMENTE antes de la próxima llamada.
     const out = this.deltaScratch;
     let n = 0;
     for (const e of this.entities.values()) {
+      if (e.state.id !== viewerId && !includeIdle && !e.dirty) continue; // delta-skip (D148)
       if (e.state.id === viewerId || !set || set.has(e.state.id)) {
         const slot = out[n];
         if (slot === undefined) {
@@ -288,6 +415,9 @@ export class Instance {
           slot.y = e.state.y;
           slot.vy = e.state.vy;
           slot.grounded = e.state.grounded;
+          // FIX (D148): faltaba copiar `swimming` en la rama de slot REUSADO — el nado de un remoto
+          // viajaba congelado en su valor del primer tick (el cliente no lo usaba… hasta D147).
+          slot.swimming = e.state.swimming;
           slot.airTime = e.state.airTime; // gracia del salto (v11)
           slot.jumpBuffer = e.state.jumpBuffer;
           slot.jumpHeld = e.state.jumpHeld;

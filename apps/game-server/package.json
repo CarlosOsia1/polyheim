@@ -17,6 +17,7 @@
     "@polyheim/shared": "workspace:*",
     "@polyheim/terrain": "workspace:*",
     "jose": "^5.9.6",
+    "node-datachannel": "^0.32.3",
     "pg": "^8.13.1",
     "pino": "^9.5.0",
     "ws": "^8.18.0"

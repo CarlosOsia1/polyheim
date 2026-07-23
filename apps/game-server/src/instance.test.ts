@@ -222,6 +222,75 @@ test('Instance AOI (D147): visibleSnapshotFor = self + cercanos, y SIEMBRA el se
   assert.ok(!events.includes('enter:1->2'), 'sembrado: sin ENTER duplicado para el viewer 1');
 });
 
+test('Instance delta-skip (D148): la entidad QUIETA no viaja; la propia viaja SIEMPRE', () => {
+  const inst = new Instance('hub');
+  const a = inst.add(E(1), 'a', '#CBB89A', { x: 10, z: 10 }, 't1');
+  inst.add(E(2), 'b', '#B8A07E', { x: 12, z: 10 }, 't2');
+  inst.updateVisibility();
+
+  // Recién creadas: dirty de nacimiento → viajan (el primer DELTA siembra al cliente).
+  assert.deepEqual(inst.visibleDeltaFor(E(1), false).map((e) => e.id).sort(), [1, 2], 'nacen dirty');
+  inst.clearDirty();
+
+  // Nadie se movió: solo la propia (ancla de reconciliación + ackSeq).
+  assert.deepEqual(inst.visibleDeltaFor(E(1), false).map((e) => e.id), [1], 'quietos: solo self');
+  // Keepalive (includeIdle=true): todos, aunque quietos.
+  assert.deepEqual(inst.visibleDeltaFor(E(1), true).map((e) => e.id).sort(), [1, 2], 'keepalive: todos');
+
+  // `a` se mueve → su dirty se enciende y viaja en el DELTA de `b`.
+  a.inputs.push({ seq: 1, f: 1, r: 0, yaw: 0, dt: 0.05 });
+  inst.step();
+  assert.deepEqual(inst.visibleDeltaFor(E(2), false).map((e) => e.id).sort(), [1, 2], 'el que se movió viaja');
+  inst.clearDirty();
+  // `a` suelta las teclas (input f=0): FRENA — la velocidad decae → sigue cambiando → sigue viajando.
+  a.inputs.push({ seq: 2, f: 0, r: 0, yaw: 0, dt: 0.05 });
+  inst.step();
+  assert.ok(inst.visibleDeltaFor(E(2), false).some((e) => e.id === E(1)), 'frenando aún viaja');
+});
+
+test('Instance.enqueueInput (D148): puerta única — dedup por seq, clamp de dt y yaw normalizado', () => {
+  const inst = new Instance('hub');
+  const rt = inst.add(E(1), 'a', '#CBB89A', { x: 10, z: 10 }, 't1');
+
+  inst.enqueueInput(E(1), { seq: 3, f: 1, r: 0, yaw: 0, dtMs: 50 });
+  inst.enqueueInput(E(1), { seq: 3, f: 1, r: 0, yaw: 0, dtMs: 50 }); // duplicado exacto (bundle)
+  inst.enqueueInput(E(1), { seq: 2, f: 1, r: 0, yaw: 0, dtMs: 50 }); // más viejo que el máximo
+  assert.equal(rt.inputs.length, 1, 'los seqs repetidos/viejos caen (redundancia del bundle)');
+
+  inst.enqueueInput(E(1), { seq: 4, f: 1, r: 0, yaw: 1e9, dtMs: 5000 }); // dt inflado + yaw absurdo
+  const inp = rt.inputs[1]!;
+  assert.equal(inp.dt, 0.1, 'dt clampeado a MAX_INPUT_DT_S');
+  assert.ok(inp.yaw >= -Math.PI && inp.yaw <= Math.PI, 'yaw normalizado sin bucles');
+});
+
+test('Instance.stateAt (D148, lag comp): rebobina a la posición de hace N ticks', () => {
+  const inst = new Instance('hub');
+  const rt = inst.add(E(1), 'a', '#CBB89A', { x: 10, z: 10 }, 't1');
+  // 20 ticks avanzando: velocidad estable la mayor parte del camino.
+  for (let t = 1; t <= 20; t++) {
+    rt.inputs.push({ seq: t, f: 1, r: 0, yaw: 0, dt: 0.05 });
+    inst.step();
+  }
+  const now = { x: 0, z: 0, y: 0 };
+  assert.ok(inst.stateAt(E(1), 0, now), 'la entidad existe');
+  assert.ok(Math.abs(now.x - rt.state.x) < 1e-9 && Math.abs(now.z - rt.state.z) < 1e-9, 'age 0 = ahora');
+
+  // Hace 4 ticks (200 ms → el CAP de LAG_COMP_MAX_MS): estaba más ATRÁS en su marcha hacia -Z.
+  const past = { x: 0, z: 0, y: 0 };
+  assert.ok(inst.stateAt(E(1), 200, past));
+  assert.ok(past.z > rt.state.z + 0.3, `rebobinado queda atrás (past.z=${past.z.toFixed(2)} vs now=${rt.state.z.toFixed(2)})`);
+
+  // Un age absurdo (10 s) clampa al CAP, no al fondo del anillo: mismo resultado que 250 ms.
+  const capped = { x: 0, z: 0, y: 0 };
+  const at250 = { x: 0, z: 0, y: 0 };
+  inst.stateAt(E(1), 10_000, capped);
+  inst.stateAt(E(1), 250, at250);
+  assert.deepEqual(capped, at250, 'age > LAG_COMP_MAX_MS clampa al cap (no castiga con pings absurdos)');
+
+  // Entidad inexistente → false.
+  assert.equal(inst.stateAt(E(9), 100, past), false);
+});
+
 test('Instance.remove: limpia los sets de AOI', () => {
   const inst = new Instance('hub');
   inst.add(E(1), 'a', '#CBB89A', { x: 0, z: 0 }, 't1');

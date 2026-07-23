@@ -17,8 +17,6 @@ import {
   HELLO_TIMEOUT_MS,
   RECONNECT_GRACE_MS,
   MAX_VOICE_PAYLOAD_BYTES,
-  MAX_QUEUED_INPUTS,
-  MAX_INPUT_DT_S,
   DEFAULT_ACCENT_COLOR,
   safeSpawn,
   isPositionTenable,
@@ -36,6 +34,7 @@ import { verifyTicket } from './ticket';
 import { TokenBucket } from './rateLimit';
 import { send, broadcastAll, broadcastExcept } from './send';
 import { originAllowed } from './http';
+import { onRtcSignal, closeRtc } from './rtc';
 import type { Conn, World } from './state';
 
 const voiceEnc = new TextEncoder(); // medir el tamaño en bytes del payload de voz (validación)
@@ -104,6 +103,14 @@ async function onMessage(world: World, conn: Conn, raw: Uint8Array): Promise<voi
     case C2S.INPUT:
       onInput(world, conn, msg);
       break;
+    case C2S.INPUT_BUNDLE:
+      // El bundle también es VÁLIDO por WS (mismo formato que en el datachannel): la puerta única
+      // dedupa igual. Lo normal es que viaje por RTC; esto cubre pruebas y transiciones de canal.
+      if (conn.entityId !== null) for (const i of msg.inputs) world.hub.enqueueInput(conn.entityId, i);
+      break;
+    case C2S.RTC_SIGNAL:
+      void onRtcSignal(world, conn, msg); // async por la carga perezosa del módulo nativo
+      break;
     case C2S.PING:
       send(conn.ws, { op: S2C.PONG, t: msg.t, serverTime: Date.now() });
       break;
@@ -143,6 +150,8 @@ async function onHello(world: World, conn: Conn, msg: HelloMsg): Promise<void> {
       world.graceTimers.delete(prev.state.id);
       prev.disconnected = false;
       prev.inputs.length = 0;
+      prev.maxQueuedSeq = 0; // el cliente reinicia seq en 0 tras el reload (como lastSeq abajo)
+      prev.dirty = true; // delta-skip (D148): el resume puede reubicar → difundir su estado sí o sí
       // CLAVE: tras un reload el cliente reinicia su `seq` en 0; el server debe olvidar el lastSeq
       // viejo (alto), si no rechazaría TODOS los inputs nuevos (seq <= lastSeq) y la entidad quedaría
       // trabada (no se movería). Resetear → los inputs frescos se aceptan desde seq 1.
@@ -211,7 +220,7 @@ async function onHello(world: World, conn: Conn, msg: HelloMsg): Promise<void> {
   clearHelloTimer(conn); // autenticado por ticket válido
   world.peers.set(id, conn);
   const token = randomUUID();
-  const rt = hub.add(id, handle, accentColor, safeSpawn(hub.entities.size), token);
+  hub.add(id, handle, accentColor, safeSpawn(hub.entities.size), token);
 
   send(conn.ws, {
     op: S2C.WELCOME,
@@ -242,16 +251,8 @@ function sendVoiceSnapshot(world: World, conn: Conn): void {
 
 function onInput(world: World, conn: Conn, msg: InputMsg): void {
   if (conn.entityId === null) return;
-  const rt = world.hub.entities.get(conn.entityId);
-  if (!rt) return;
-  if (msg.seq <= rt.lastSeq || rt.inputs.length >= MAX_QUEUED_INPUTS) return; // viejo/duplicado o flood (cola llena)
-  const tail = rt.inputs[rt.inputs.length - 1];
-  if (tail && msg.seq <= tail.seq) return; // duplicado dentro de la misma ventana de tick (QA M5)
-  const inputDt = Math.min(MAX_INPUT_DT_S, Math.max(0, msg.dtMs / 1000)); // clamp anti-cheat
-  // Normaliza yaw a (-π, π] SIN bucles (un yaw=1e9 con while-loop sería un vector de DoS): el
-  // interpolador remoto asume arco corto y un yaw absurdo hacía girar al avatar como trompo.
-  const yaw = Math.atan2(Math.sin(msg.yaw), Math.cos(msg.yaw));
-  rt.inputs.push({ seq: msg.seq, f: msg.f, r: msg.r, yaw, dt: inputDt, sprint: msg.sprint, jump: msg.jump });
+  // Validación/anti-cheat/dedup viven en la PUERTA ÚNICA (D148): la misma para WS y datachannel.
+  world.hub.enqueueInput(conn.entityId, msg);
 }
 
 function takeChatToken(conn: Conn): boolean {
@@ -310,6 +311,7 @@ function dropEntity(world: World, id: EntityId): void {
 /** Salida LIMPIA (BYE): a diferencia de una caída de red, NO espera la gracia —
  *  remueve la entidad y avisa `ENTITY_LEAVE` de inmediato (docs/05 §2.2). */
 function onBye(world: World, conn: Conn): void {
+  closeRtc(conn); // D148: salida limpia → el canal RTC se cierra con el resto
   const id = conn.entityId;
   conn.entityId = null; // onClose no debe re-procesarlo ni meterlo en gracia
   if (id !== null) {
@@ -331,6 +333,7 @@ function onClose(world: World, conn: Conn): void {
   if (!world.conns.has(conn)) return;
   world.conns.delete(conn);
   clearHelloTimer(conn);
+  closeRtc(conn); // D148: el peer/datachannel muere con su conexión (el resume crea uno nuevo)
   if (conn.entityId === null) return;
   const id = conn.entityId;
   conn.entityId = null;

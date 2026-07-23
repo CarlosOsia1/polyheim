@@ -4,7 +4,7 @@
  */
 
 import { C2S, S2C } from './opcodes';
-import type { WireErrorCodeValue } from './opcodes';
+import type { WireErrorCodeValue, RtcSignalKindValue } from './opcodes';
 import type { WeatherState } from '@polyheim/atmosphere';
 import type { EntityId } from '../domain/ids';
 import type { EntityState, DeltaEntity } from './entities';
@@ -26,7 +26,16 @@ export type VoiceSignalMsg = { op: typeof C2S.VOICE_SIGNAL; dstId: EntityId; kin
 /** Estado de voz propio (bits: 1=mic 2=hablando 4=sordo) anunciado al roster. */
 export type VoiceStateMsg = { op: typeof C2S.VOICE_STATE; flags: number };
 
-export type C2SMessage = HelloMsg | InputMsg | PingMsg | ChatSendMsg | ByeMsg | VoiceSignalMsg | VoiceStateMsg;
+/** Un input dentro del BUNDLE redundante (D148): el cuerpo del INPUT sin el opcode. */
+export type BundledInput = { seq: number; f: number; r: number; yaw: number; dtMs: number; sprint: boolean; jump: boolean };
+/** Ráfaga redundante de inputs para el canal NO-CONFIABLE (D148): los últimos N pendientes por
+ *  frame — si un datagrama se pierde, el siguiente re-trae esos seqs y el server dedupa (O(1)). */
+export type InputBundleMsg = { op: typeof C2S.INPUT_BUNDLE; inputs: BundledInput[] };
+/** Signaling WebRTC del canal de juego (D148), tunelizado por el WS (como el de voz). */
+export type RtcSignalMsg = { op: typeof C2S.RTC_SIGNAL; kind: RtcSignalKindValue; payload: string };
+export type RtcSignalRelayMsg = { op: typeof S2C.RTC_SIGNAL; kind: RtcSignalKindValue; payload: string };
+
+export type C2SMessage = HelloMsg | InputMsg | InputBundleMsg | PingMsg | ChatSendMsg | ByeMsg | VoiceSignalMsg | VoiceStateMsg | RtcSignalMsg;
 
 // ---- Servidor → Cliente ----
 export type WelcomeMsg = {
@@ -64,6 +73,7 @@ export type S2CMessage =
   | AtmosphereUpdateMsg
   | VoiceSignalRelayMsg
   | VoiceStateRelayMsg
+  | RtcSignalRelayMsg
   | ErrorMsg;
 
 export type NetMessage = C2SMessage | S2CMessage;

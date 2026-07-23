@@ -3,7 +3,7 @@
  * Cliente y servidor DEBEN usar estas mismas para que la simulación coincida.
  */
 
-export const PROTOCOL_VERSION = 12; // +12: NADO (D46/D116 P3) — `swimming` viaja en el bit2 de los FLAGS que ya existían (CERO bytes extra); DEBE viajar porque lleva HISTÉRESIS (es memoria, no derivación: re-derivarlo divergiría en la orilla). +11: la GRACIA del salto (airTime coyote + jumpBuffer + jumpHeld) viaja en EntityState/DeltaEntity → la reconciliación la siembra del ancla (sin pop, D115 P4). +10: salto/gravedad — INPUT lleva bit de salto; y/vy/grounded. +9: sprint (Ctrl, F4).
+export const PROTOCOL_VERSION = 13; // +13 (D148): canal de juego WebRTC — C2S/S2C RTC_SIGNAL (signaling tunelizado por WS) + C2S INPUT_BUNDLE (inputs redundantes para el datachannel no-confiable; el server dedupa por seq). El hot path cae a WS solo si el datachannel no levanta. +12: NADO (D46/D116 P3) — `swimming` viaja en el bit2 de los FLAGS que ya existían (CERO bytes extra); DEBE viajar porque lleva HISTÉRESIS (es memoria, no derivación: re-derivarlo divergiría en la orilla). +11: la GRACIA del salto (airTime coyote + jumpBuffer + jumpHeld) viaja en EntityState/DeltaEntity → la reconciliación la siembra del ancla (sin pop, D115 P4). +10: salto/gravedad — INPUT lleva bit de salto; y/vy/grounded. +9: sprint (Ctrl, F4).
 
 /**
  * Versión del CONTRATO de atmósfera (clima/bioma difundido por el server), INDEPENDIENTE de

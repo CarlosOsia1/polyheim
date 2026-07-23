@@ -5,6 +5,7 @@ import { worldClock, setTimeOfDay, setPaused, resetClock } from './worldClockRun
 import { biomeTracker } from './biomeTracker';
 import { swimDebug } from './swimDebug';
 import { scatterDebug } from './scatter/scatterDebug';
+import { getNetClient } from '../net/useNet';
 
 /** Nombre visible de la estación (los ids viven sin tilde: 'otono'). */
 const SEASON_LABEL: Record<string, string> = {
@@ -118,6 +119,13 @@ export default function PerfHUD() {
         label="fade follaje"
         value={scatterDebug.fadeLegacy ? 'LEGADO·dither' : 'determinista'}
         color={scatterDebug.fadeLegacy ? C_WARN : C_OK}
+      />
+      {/* RED (D148) — instrumento OBSERVABLE (D114): transporte del hot path (rtc = datachannel
+          no-confiable · ws = fallback TCP) + delay de interpolación ADAPTATIVO vigente (D147). */}
+      <Row
+        label="red"
+        value={`${getNetClient().transport} · interp ${getNetClient().interpolationDelayMs.toFixed(0)} ms`}
+        color={getNetClient().transport === 'rtc' ? C_OK : C_WARN}
       />
       {/* DEBUG del NADO / CÁMARA SUBMARINA (P3) — instrumento OBSERVABLE (D114): dice qué CREE el runtime,
           para no diagnosticar a ciegas. Se retira cuando el nado esté confirmado por los ojos de Carlos. */}

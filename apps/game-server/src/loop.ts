@@ -16,6 +16,7 @@ import {
 } from '@polyheim/shared';
 import { log } from './logger';
 import { broadcastAll, send } from './send';
+import { trySendRtc } from './rtc';
 import type { World } from './state';
 
 const WEATHER_CHECK_MS = 2000; // cada cuánto el director re-evalúa el reloj para difundir clima
@@ -43,6 +44,9 @@ export function startLoops(world: World): void {
       },
     );
     let bytesOut = 0;
+    // Delta-compression (D148): las entidades SIN cambios se omiten del DELTA — salvo en el
+    // keepalive (1 vez/s), que refresca a todos (sample fresco para la timeline del cliente).
+    const keepalive = tick % TICK_HZ === 0;
     for (const c of world.conns) {
       if (c.entityId === null || c.ws.readyState !== WebSocket.OPEN) continue;
       const rt = world.hub.entities.get(c.entityId);
@@ -51,9 +55,11 @@ export function startLoops(world: World): void {
         op: S2C.DELTA,
         tick,
         ackSeq: rt?.lastSeq ?? 0,
-        entities: world.hub.visibleDeltaFor(c.entityId),
+        entities: world.hub.visibleDeltaFor(c.entityId, keepalive),
       });
-      c.ws.send(data);
+      // Hot path por el datachannel NO-CONFIABLE si está vivo (D148); si no, WS como siempre.
+      // Un DELTA perdido en RTC no se re-manda: el del próximo tick lo cubre (interpolación D147).
+      if (!trySendRtc(c, data)) c.ws.send(data);
       bytesOut += data.byteLength;
       // §7: presupuesto ≤ AOI_BUDGET_BYTES por jugador/tick. Si se supera, avisar (rate-limit
       // del log por throttle de ticks) para recortar/optimizar en vez de dejarlo pasar.
@@ -61,6 +67,7 @@ export function startLoops(world: World): void {
         log.warn({ viewerId: c.entityId, bytes: data.byteLength }, 'AOI budget excedido');
       }
     }
+    world.hub.clearDirty(); // los cambios ya viajaron: el próximo tick solo lleva lo nuevo (D148)
     return bytesOut;
   }
 

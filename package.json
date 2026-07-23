@@ -7,6 +7,11 @@
   "engines": {
     "node": ">=20 <23"
   },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "node-datachannel"
+    ]
+  },
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
