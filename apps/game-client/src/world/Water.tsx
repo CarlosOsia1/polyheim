@@ -24,8 +24,8 @@ import { tintBySeason, currentSeasonTints } from './seasonScene';
 import { atmo } from './atmosphereRuntime';
 import { createWaterMaterial, WATER_REFLECT_MAX_DIST } from './waterMaterial';
 import { SPECIES } from './chunks/scatterSpecies';
-import { DETAIL_FADE_END } from './lod';
-import { waterDev, subscribeWaterDev, waterDevVersion, toggleWaterDev } from './waterDev';
+import { detailFade } from './lod';
+import { getSettings, subscribeSettings } from '../settings/settingsStore';
 
 /**
  * Water (S5 — REBUILD #2, clon del low-poly water de Unity) — la SUPERFICIE del agua. Renderiza UN cuerpo por
@@ -47,14 +47,15 @@ const WATER_REFLECTIONS = true;
  *  RIVER_VIEW_DIST. `false` = apagarlo (palanca conocida, recupera ~8 fps y ~30 draw calls). */
 const RIVER_REFLECTION = false; // D138-b: A/B de Carlos (20 fps y 102 draws PEGADO al río) — ver si el espejo del río es el costo
 
-/** ⭐ LOD DEL AGUA POR DISTANCIA (D137, umbral COMPARTIDO con los árboles: `lod.ts`, 120→165 m). El material ya
- *  congela olas/reflejo/espuma/destellos en esa banda (waterMaterial.ts); aquí va la mitad de CPU/geometría:
- *  (a) malla GRUESA para cuerpos lejanos (las olas allá son 0 → plana: la fina no aporta NADA), (b) el reflector
- *  de un cuerpo lejano NO re-renderiza la escena (el costo dominante del agua, D134). Histéresis del swap de
- *  malla: entra a FINO bajo IN, sale a GRUESO sobre OUT (banda muerta anti-parpadeo; en la banda ambas mallas
- *  son planas y de silueta casi idéntica → swap invisible). */
-const LOD_NEAR_IN = DETAIL_FADE_END - 5;
-const LOD_NEAR_OUT = DETAIL_FADE_END + 10;
+/** ⭐ LOD DEL AGUA POR DISTANCIA (D137, umbral COMPARTIDO con los árboles: `lod.ts` — y VIVO desde el menú,
+ *  D142). El material ya congela olas/reflejo/espuma/destellos en esa banda (waterMaterial.ts); aquí va la
+ *  mitad de CPU/geometría: (a) malla GRUESA para cuerpos lejanos (las olas allá son 0 → plana: la fina no
+ *  aporta NADA), (b) el reflector de un cuerpo lejano NO re-renderiza la escena (el costo dominante del agua,
+ *  D134). Histéresis del swap de malla: entra a FINO bajo IN, sale a GRUESO sobre OUT (banda muerta
+ *  anti-parpadeo; en la banda ambas mallas son planas y de silueta casi idéntica → swap invisible).
+ *  Se leen COMO FUNCIONES (no constantes): `detailFade.end` lo mueve el slider en runtime. */
+const lodNearIn = (): number => detailFade.end - 5;
+const lodNearOut = (): number => detailFade.end + 10;
 
 /** Celda FINA de la rejilla del lago: ~5 vértices por longitud de ola corta → las olas se resuelven (∼4k tris,
  *  1 draw call). */
@@ -170,7 +171,7 @@ function LakeRocks({ lake, seed }: { lake: LakeDesc; seed: number }) {
     // D137: rocas OCULTAS con el lago lejano (+margen anti-pop): a esa distancia son sub-píxel, y ocultas
     // tampoco entran al pase de sombras ni al render del reflejo de otros cuerpos.
     const cam = state.camera.position;
-    mesh.visible = Math.hypot(cam.x - lake.cx, cam.z - lake.cz) - lake.rWater < DETAIL_FADE_END + 15;
+    mesh.visible = Math.hypot(cam.x - lake.cx, cam.z - lake.cz) - lake.rWater < detailFade.end + 15;
   });
 
   useEffect(
@@ -188,7 +189,7 @@ function LakeRocks({ lake, seed }: { lake: LakeDesc; seed: number }) {
 /** Un cuerpo de agua (superficie + rocas) para un lago. */
 function WaterBody({ lake }: { lake: LakeDesc }) {
   const worldSeed = useWorldSeed(); // REACTIVO: re-hornea al llegar el WELCOME con la semilla real (D-worldSeed)
-  const devV = useSyncExternalStore(subscribeWaterDev, waterDevVersion); // BISECTOR D139: re-hornea al toggler
+  const cfg = useSyncExternalStore(subscribeSettings, getSettings); // D142: re-hornea al cambiar ajustes del agua
   // Reusables (sin alloc/frame).
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
@@ -213,7 +214,7 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
       lake.rWater,
       lake.rRim,
       WATER_REFLECTIONS ? undefined : 0, // D131: 0 = sin reflector (experimento fps)
-      waterDev, // BISECTOR D139: snapshot de flags al hornear (el toggle re-hornea vía devV)
+      { waves: cfg.waterWaves, foam: cfg.waterFoam, refraction: cfg.waterRefraction }, // menú de gráficos (D142)
     );
     // ⭐ MATERIAL BARATO LEJANO (D140): para la rejilla GRUESA (>165 m). D137 ya funde olas/espuma/reflejo/
     // destellos a 0 allá — pero cada píxel lejano seguía PAGANDO todo el cálculo para multiplicarlo por 0 (el
@@ -249,7 +250,7 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
       setReflectorActive,
       edgeR,
     };
-  }, [worldSeed, lake, devV]);
+  }, [worldSeed, lake, cfg]);
 
   useFrame((state) => {
     // La ANIMACIÓN (olas/espuma) la mueve el nodo `time` del renderer DENTRO del material — no depende de este
@@ -277,7 +278,7 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
     const cam = state.camera.position;
     const dEdge = Math.hypot(cam.x - lake.cx, cam.z - lake.cz) - body.edgeR;
     body.setReflectorActive(dEdge < WATER_REFLECT_MAX_DIST);
-    if (body.mesh.geometry === body.geoNear ? dEdge > LOD_NEAR_OUT : dEdge < LOD_NEAR_IN) {
+    if (body.mesh.geometry === body.geoNear ? dEdge > lodNearOut() : dEdge < lodNearIn()) {
       const toFar = body.mesh.geometry === body.geoNear;
       body.mesh.geometry = toFar ? body.geoFar : body.geoNear;
       body.mesh.material = toFar ? body.matFar : body.matNear; // D140: la malla gruesa lleva el material BARATO
@@ -607,7 +608,7 @@ function medianRiverLevel(net: RiverNet): number {
  */
 function RiverWater() {
   const worldSeed = useWorldSeed();
-  const devV = useSyncExternalStore(subscribeWaterDev, waterDevVersion); // BISECTOR D139: re-hornea al toggler
+  const cfg = useSyncExternalStore(subscribeSettings, getSettings); // D142: re-hornea al cambiar ajustes del agua
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
   const moonDirVec = useRef(new THREE.Vector3()).current;
@@ -626,7 +627,7 @@ function RiverWater() {
       1e5,
       1e5,
       WATER_REFLECTIONS && RIVER_REFLECTION ? 0.35 : 0,
-      waterDev, // BISECTOR D139: snapshot de flags al hornear (el toggle re-hornea vía devV)
+      { waves: cfg.waterWaves, foam: cfg.waterFoam, refraction: cfg.waterRefraction }, // menú de gráficos (D142)
     );
     // ⭐ MATERIAL BARATO LEJANO (D140) para los tiles GRUESOS (>165 m) — la MAYORÍA del área de río visible.
     // Sin refracción (cero copia/lectura de framebuffer), sin espuma/worley, sin destellos, sin olas, sin
@@ -676,7 +677,7 @@ function RiverWater() {
       baseY,
       seed,
     };
-  }, [worldSeed, devV]);
+  }, [worldSeed, cfg]);
 
   useFrame((state) => {
     const p = atmo.current;
@@ -711,7 +712,7 @@ function RiverWater() {
       const dz = cam.z - s.center.z;
       const dEdge = Math.sqrt(dx * dx + dz * dz) - s.radius;
       if (dEdge < minEdge) minEdge = dEdge;
-      if (p.near ? dEdge > LOD_NEAR_OUT : dEdge < LOD_NEAR_IN) p.near = !p.near;
+      if (p.near ? dEdge > lodNearOut() : dEdge < lodNearIn()) p.near = !p.near;
       const within = dEdge < RIVER_VIEW_DIST;
       p.fine.visible = within && p.near;
       p.coarse.visible = within && !p.near;
@@ -821,28 +822,14 @@ export default function Water() {
   // Cuerpos de agua del piso: los 2 lagos hand-placed (D117) + los RÍOS por drenaje. El agua de río es el PASO
   // FINAL del pipeline de generación (D126): líneas (riverNet) → valles tallados (surfaceHeightAt) → lámina sobre
   // esos valles. SIEMPRE activa — el «modo río» dejó de existir (pedido de Carlos): no hay tecla ni flag.
-  // BISECTOR D139 (temporal): teclas 4-8 apagan features del agua para la cacería de fps. `4` OCULTA el grupo
-  // entero con `visible=false` — sin desmontar/dispose (la lección del crash de D133); oculto, los reflectores
-  // tampoco corren (su updateBefore no se invoca si el mesh no se dibuja).
-  const devV = useSyncExternalStore(subscribeWaterDev, waterDevVersion);
-  void devV; // fuerza el re-render del grupo al toggler (los hijos se re-hornean con su propia suscripción)
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === '4') toggleWaterDev('water');
-      else if (e.key === '5') toggleWaterDev('waves');
-      else if (e.key === '7') toggleWaterDev('depthRead');
-      else if (e.key === '8') toggleWaterDev('foam'); // ⭐ D141: la espuma arranca OFF; esta tecla la ENCIENDE
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  // (El bisector D139 se RETIRÓ en D142: las opciones del agua viven en el MENÚ Escape → settingsStore.)
   return (
-    <group visible={waterDev.water}>
+    <>
       {LAKES.map((lake, i) => (
         <WaterBody key={i} lake={lake} />
       ))}
       <RiverWater />
       <RiverRocks />
-    </group>
+    </>
   );
 }

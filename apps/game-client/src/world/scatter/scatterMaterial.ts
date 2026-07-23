@@ -46,9 +46,13 @@ const attrSeed = (): FloatNode => attribute('instSeed', 'float') as unknown as F
  * `origin` de la instancia están en coord ABSOLUTA (D112 — sin floating-origin); a ≤4 km la resta es
  * fp32-exacta (0,24 mm).
  */
-function distanceVis(origin: Vec3Node, fadeStart: number, fadeEnd: number): FloatNode {
+function distanceVis(origin: Vec3Node, fadeStart: number | FloatNode, fadeEnd: number | FloatNode): FloatNode {
+  // D142: acepta NÚMERO (constante horneada — pasto/claro) o NODO (uniform vivo — el fade de árboles/rocas
+  // del mundo sigue `lod.ts` y el slider de «distancia de detalle» del menú lo mueve SIN rebuild).
+  const s = typeof fadeStart === 'number' ? (float(fadeStart) as unknown as FloatNode) : fadeStart;
+  const e = typeof fadeEnd === 'number' ? (float(fadeEnd) as unknown as FloatNode) : fadeEnd;
   const dist = vec2(origin.x, origin.z).sub(avatarPosXZ()).length();
-  return float(1).sub(smoothstep(float(fadeStart), float(fadeEnd), dist));
+  return float(1).sub(smoothstep(s, e, dist));
 }
 
 /**
@@ -76,8 +80,8 @@ export type FoliageMaterialOpts = {
   phaseMode: 'index' | 'origin';
   /** Radio de copa (m) para el corredor de oclusión (dato por especie). */
   canopyRadius: number;
-  fadeStart: number;
-  fadeEnd: number;
+  fadeStart: number | FloatNode;
+  fadeEnd: number | FloatNode;
 };
 
 /** Material de ÁRBOL: color por instancia + viento + oclusión/dither + fade. Lo usan claro y mundo. */
@@ -126,8 +130,8 @@ export function createFoliageMaterial(opts: FoliageMaterialOpts): MeshStandardNo
 export type RockMaterialOpts = {
   tintTex: THREE.DataTexture;
   capacity: number;
-  fadeStart: number;
-  fadeEnd: number;
+  fadeStart: number | FloatNode;
+  fadeEnd: number | FloatNode;
 };
 
 /** Material de ROCA: color por instancia + fade. Sin viento (la piedra no se mece) ni oclusión. */

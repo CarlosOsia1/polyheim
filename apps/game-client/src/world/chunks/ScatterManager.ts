@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { hexToRGB, SEASON_STRENGTH, type RGB } from '@polyheim/atmosphere';
 import { CHUNK_SIZE } from '@polyheim/terrain';
-import { DETAIL_FADE_START, DETAIL_FADE_END } from '../lod';
+import { detailFade, uDetailFadeStart, uDetailFadeEnd } from '../lod';
+import type { FloatNode } from '../scatter/nodeTypes';
 import { bakeFoliageTint, bakeRockTint, createFoliageMaterial, createRockMaterial } from '../scatter/scatterMaterial';
 import { placeScatterInto, type ScatterItem } from './scatterPlacement';
 import { SPECIES, type SpeciesDef } from './scatterSpecies';
@@ -30,13 +31,18 @@ import { SPECIES, type SpeciesDef } from './scatterSpecies';
  * estación (raro). Las rocas parten de su piedra mezclada con el suelo de la estación.
  */
 
-const LOAD_RADIUS = 3;
-const KEEP_RADIUS = 4;
 const CAPACITY = 4096;
-// Umbral de detalle COMPARTIDO con el agua (lod.ts, D137): el bosque se desvanece en la MISMA línea donde el
-// agua se congela/adelgaza — una sola transición perceptual y un solo número que ajustar.
-const FADE_START = DETAIL_FADE_START;
-const FADE_END = DETAIL_FADE_END;
+// Umbral de detalle COMPARTIDO con el agua (lod.ts, D137) y GOBERNADO por el jugador (menú Escape, D142):
+// el fade va en UNIFORMS vivos (el slider lo mueve sin rebuild) y los RADIOS de streaming se DERIVAN de la
+// distancia en cada update (más detalle ⇒ cargar chunks más lejos; a 165 m da el 3/4 histórico).
+const FADE_START = uDetailFadeStart as unknown as FloatNode;
+const FADE_END = uDetailFadeEnd as unknown as FloatNode;
+function loadRadius(): number {
+  return Math.min(5, Math.max(3, Math.ceil((detailFade.end + 27) / CHUNK_SIZE)));
+}
+function keepRadius(): number {
+  return loadRadius() + 1;
+}
 const MAX_BUILDS_PER_UPDATE = 4;
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -412,16 +418,20 @@ export class ScatterManager {
     const pcx = Math.floor(px / CHUNK_SIZE);
     const pcz = Math.floor(pz / CHUNK_SIZE);
 
+    // Radios VIVOS (D142): derivados de la distancia de detalle del jugador en cada update — subir el
+    // slider carga chunks más lejos; bajarlo los descarga (histéresis keep = load + 1, como siempre).
+    const loadR = loadRadius();
+    const keepR = keepRadius();
     // 1) descargar los chunks fuera del radio KEEP (degenera + libera; subida parcial).
     for (const key of [...this.loaded.keys()]) {
       const [cx, cz] = ScatterManager.parseKey(key);
-      if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > KEEP_RADIUS) this.unloadChunk(key);
+      if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > keepR) this.unloadChunk(key);
     }
 
     // 2) cargar los chunks nuevos dentro del radio LOAD, los MÁS CERCANOS primero (throttle por frame).
     const pending: { cx: number; cz: number; key: string; dist: number }[] = [];
-    for (let dz = -LOAD_RADIUS; dz <= LOAD_RADIUS; dz++) {
-      for (let dx = -LOAD_RADIUS; dx <= LOAD_RADIUS; dx++) {
+    for (let dz = -loadR; dz <= loadR; dz++) {
+      for (let dx = -loadR; dx <= loadR; dx++) {
         const cx = pcx + dx;
         const cz = pcz + dz;
         const key = `${cx},${cz}`;

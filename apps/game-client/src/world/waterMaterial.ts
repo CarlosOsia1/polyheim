@@ -28,6 +28,9 @@ import {
   dFdy,
   mx_noise_float,
   mx_worley_noise_float,
+  screenUV,
+  viewportSharedTexture,
+  linearDepth,
   frontFacing,
   positionLocal,
   positionWorld,
@@ -39,7 +42,11 @@ import {
   reflector,
 } from 'three/tsl';
 import type { FloatNode, Vec2Node, Vec3Node } from './scatter/nodeTypes';
-import { DETAIL_FADE_START, DETAIL_FADE_END } from './lod';
+import { uDetailFadeStart, uDetailFadeEnd } from './lod';
+
+// Umbral de detalle VIVO (D142): uniforms compartidos de lod.ts — el slider del menú los mueve sin rebuild.
+const lodStart = uDetailFadeStart as unknown as FloatNode;
+const lodEnd = uDetailFadeEnd as unknown as FloatNode;
 
 /**
  * Material del AGUA LOW-POLY (S5 — REBUILD #2, clon del asset «Low Poly Water | 100% GPU» de Unity que eligió
@@ -145,6 +152,9 @@ const EDGE_M = 0.02; // m — banda de desvanecimiento del borde: el agua se apa
 //                      superficie. Pequeño = orilla nítida. Mata el z-fighting de la línea de agua.
 const RADIAL_FEATHER = 10; // m — suavizado del backstop radial (ver abajo)
 
+// ── Refracción (OPT-IN, gráficos altos — D142) ──
+const REFRACT_STR = 0.03; // desplazamiento en UV de pantalla por la normal de ola (0.02–0.05)
+
 const FRESNEL_STR = 0.35; // «sheen» al rasante: cuánto se ACLARA el borde del agua hacia su color de bajío (no cielo)
 // ⭐ REFLEXIÓN PLANAR ACOTADA (S6): la superficie refleja el ENTORNO real (terreno/rocas/árboles) — reflexión de
 // verdad (nodo `reflector`, matemática de espejo correcta). ACOTADA para NO trabar: (1) media-res BAJA; (2) OCULTA
@@ -232,15 +242,19 @@ const SPARKLE_CUTOFF = 1.05;
  *   del grid (zona de fundido al terreno natural, fuera de la cuenca contenida). NO define la orilla (eso lo
  *   hace el depth); solo acota el disco muy por fuera de la orilla real. Pasar `lake.rRim`.
  */
-/** Flags del BISECTOR DEL AGUA (D139, `waterDev.ts` — instrumento temporal): una feature apagada NO se conecta
- *  al grafo de nodos → NO se compila (cero lecturas de framebuffer/depth y cero ALU — lo que un uniform en 0 no
- *  logra). Default: todo ON (producción). */
+/** Flags de FEATURES del material (nacieron como bisector D139; hoy los gobierna el MENÚ de gráficos, D142):
+ *  una feature apagada NO se conecta al grafo de nodos → NO se compila (cero lecturas de framebuffer/depth y
+ *  cero ALU — lo que un uniform en 0 no logra). Cambiar un ajuste re-hornea el material (Water.tsx). */
 export type WaterMaterialOpts = {
   waves?: boolean;
   depthRead?: boolean;
-  /** Espuma celular. ⭐ D141: APAGADA POR DEFECTO en producción (decisión de Carlos — la enciende la tecla `8`,
-   *  `waterDev.foam`): 2 worley + 2 warp por píxel era el otro gran peso del acantilado de ocupación (D140). */
+  /** Espuma celular. ⭐ D141: APAGADA POR DEFECTO en producción (opción del menú de gráficos, D142): 2 worley
+   *  + 2 warp por píxel era uno de los grandes pesos del acantilado de ocupación (D140). */
   foam?: boolean;
+  /** Refracción (ver el fondo a través del agua: copia+lectura del framebuffer). ⭐ OPT-IN (default FALSE):
+   *  D141 la quitó del default por el acantilado de GPU; D142 la trae de vuelta como OPCIÓN de gráficos
+   *  altos en el menú (pedido de Carlos). */
+  refraction?: boolean;
   /** Destellos (glint del sol + sparkle + sendero lunar): 4-5 ruidos por píxel. El material LEJANO (D140) los
    *  compila fuera (a >165 m el D137 ya los funde a 0 — quitarlos no cambia un píxel). */
   glints?: boolean;
@@ -278,6 +292,7 @@ export function createWaterMaterial(
   const fDepth = opts?.depthRead !== false;
   const fFoam = opts?.foam !== false;
   const fGlints = opts?.glints !== false;
+  const fRefr = opts?.refraction === true; // ⚠️ OPT-IN (los demás son opt-out): gráficos altos, D142
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
   // mi useFrame) → las olas/espuma/glint se mueven SIEMPRE, inmune a cualquier problema del update de uniforms.
   const rWaterU = uniform(rWater);
@@ -392,7 +407,7 @@ export function createWaterMaterial(
     // olas son CERO → el agua lejana queda QUIETA y PLANA (y con ella el facet titilante y la refracción ondulada:
     // la normal por derivadas sale vertical). El fundido 120→165 hace la transición invisible, como los árboles.
     const lodVert = oneMinus(
-      smoothstep(float(DETAIL_FADE_START), float(DETAIL_FADE_END), length(positionWorld.xz.sub(cameraPosition.xz))),
+      smoothstep(lodStart, lodEnd, length(positionWorld.xz.sub(cameraPosition.xz))),
     ) as unknown as FloatNode;
     // Aplica la amortiguación de orilla + el LOD de distancia a TODO el desplazamiento (geometría + `waveY` que
     // empuja la espuma).
@@ -421,7 +436,7 @@ export function createWaterMaterial(
   // bioma+profundidad, quieta y mate (la niebla la remata). El REFLEJO planar tiene su banda PROPIA, más corta
   // (30→50 m, D138) → reflLod.
   const fragDist = length(pw.xz.sub(cameraPosition.xz)) as unknown as FloatNode;
-  const lodFrag = oneMinus(smoothstep(float(DETAIL_FADE_START), float(DETAIL_FADE_END), fragDist)) as unknown as FloatNode;
+  const lodFrag = oneMinus(smoothstep(lodStart, lodEnd, fragDist)) as unknown as FloatNode;
   const reflLod = oneMinus(
     smoothstep(float(WATER_REFLECT_FADE_START), float(WATER_REFLECT_MAX_DIST), fragDist),
   ) as unknown as FloatNode;
@@ -506,12 +521,23 @@ export function createWaterMaterial(
   //    que esté DELANTE del agua (un objeto entre cámara y agua no debe «sangrar» hacia adentro). ──
   // Refracción ESCALADA por profundidad: casi nula en bajíos (no “arrastra” objetos apenas sumergidos como el
   // avatar → sin smear psicodélico) y plena en lo hondo → distorsión creíble donde hay columna de agua.
-  // ⭐ D141 (decisión de Carlos tras el bisector D139/D140): la REFRACCIÓN se QUITÓ AL 100 % — la copia+lectura
-  // del framebuffer (`viewportSharedTexture`) era el peso nº 1 del acantilado de ocupación de GPU (recuperaba
-  // ~30 fps al apagarla). El «fondo» del cuerpo es el COLOR de agua del bioma (look aprobado con ojos en la
-  // sesión del bisector). Si algún día se quiere re-ver el fondo: alpha-blending real (opacity = tintAmt) lo
-  // daría SIN tocar el framebuffer — anotado como palanca, no implementado.
-  const sceneBehind = waterColNode as unknown as Vec3Node;
+  // ⭐ REFRACCIÓN OPT-IN (D141→D142): por DEFECTO no existe (D141: la copia+lectura del framebuffer era el
+  // peso nº 1 del acantilado de ocupación — recuperaba ~30 fps) y el «fondo» del cuerpo es el COLOR de agua
+  // del bioma. Con `opts.refraction` (opción «gráficos altos» del menú, pedido de Carlos D142) se construye
+  // la ruta completa: `viewportSharedTexture(uv)` con UV desplazada por la ola (se VE el fondo), y el reject
+  // por depth (solo el SIGNO) evita que un objeto DELANTE del agua «sangre» hacia adentro (requiere depthRead).
+  const refractUV = screenUV.add(nFlat.xz.mul(REFRACT_STR).mul(saturate(waterMeters.mul(0.6))));
+  const sceneBehind = (
+    fRefr
+      ? viewportSharedTexture(
+          fDepth
+            ? (linearDepth(viewportDepthTexture(refractUV)).sub(linearDepth()) as unknown as FloatNode)
+                .lessThan(0)
+                .select(screenUV, refractUV)
+            : refractUV,
+        )
+      : waterColNode
+  ) as unknown as Vec3Node;
 
   // ── COLOR por profundidad: cian somero → teal hondo, TEÑIDO por la base BIOMA+ESTACIÓN (D117). ──
   const depthT = saturate(waterMeters.div(DEPTH_MAX)) as unknown as FloatNode;

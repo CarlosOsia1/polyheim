@@ -52,6 +52,23 @@ nos ahorrábamos días.** Por eso, de aquí en adelante, es VINCULANTE:
    confirman con los ojos de Carlos; typecheck/tests/build son necesarios pero NO suficientes.
    Nunca declarar «arreglado» sin confirmación real (regla de honestidad de estado).
 
+## 🎛️ REGLAS DE PRODUCTO — ajustes y UI (D142, pedidos explícitos de Carlos «para siempre»)
+
+1. **DISTANCIA DE DETALLE = AJUSTE DEL JUGADOR, fuente única `apps/game-client/src/world/lod.ts`.**
+   El slider «distancia de detalle» del menú (settings) gobierna TODO el detalle-por-distancia del
+   entorno: árboles (ScatterManager), agua viva (olas/espuma/reflejo/malla fina) y CUALQUIER sistema
+   futuro (vegetación nueva, props, VFX ambientales, fauna…). **Todo desarrollo nuevo con detalle por
+   distancia DEBE leer `lod.ts`** (uniforms `uDetailFadeStart/End` para shaders, `detailFade` para CPU)
+   — **PROHIBIDO hardcodear metros de fade/detalle.**
+2. **ESTILO DE UI DE LA CASA (todo menú/HUD/modal del juego):** monospace 12px
+   (`12px/1.6 ui-monospace, monospace`), texto crema `#f5f1e8`, acento dorado `#cbb89a`
+   (warn `#d9a441` · bad `#c0564f`), paneles oscuros `rgba(10,9,7,0.72–0.88)`, borde
+   `1px solid rgba(203,184,154,0.25)`, radio 8. Referencias vivas: `PerfHUD.tsx` y
+   `settings/SettingsMenu.tsx`. UI nueva SIN este estilo = inconsistencia a corregir.
+3. **Los ajustes del jugador son LOCALES a su PC** (`settingsStore` → localStorage), JAMÁS del server:
+   son preferencias personales por máquina (decisión de Carlos). El server nunca guarda ni valida
+   configs de gráficos.
+
 ## 🌿 REGLA DE ELEMENTOS NATURALES: bioma + estación DESDE LA PRIMERA LÍNEA (D117, reforzada S5)
 
 **Aprendida a golpes con el AGUA (S5): la regla D117 ya existía y aun así se hardcodeó un cian fijo

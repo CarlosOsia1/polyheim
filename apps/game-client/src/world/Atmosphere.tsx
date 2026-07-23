@@ -22,6 +22,7 @@ import { tickAtmoHud } from './atmoHudBus';
 import { FOG } from './weatherConfig';
 import { localPlayer } from './localPlayer';
 import { getNetClient } from '../net/useNet';
+import { getSettings } from '../settings/settingsStore';
 
 /**
  * Atmosphere (S0.7 v3) — el cielo vivo. Cada frame: avanza el reloj, resuelve el
@@ -46,8 +47,8 @@ const MOON_DIST = 70;
 const SHADOW_ORTHO = 64;
 /** Tamaño del shadow map (px); debe coincidir con shadow-mapSize. Para el snapping a téxel. */
 const SHADOW_MAP_SIZE = 2048;
-/** Un téxel de sombra en metros de mundo: snapear el centro a esta rejilla mata el "hervor" del borde. */
-const SHADOW_TEXEL = (2 * SHADOW_ORTHO) / SHADOW_MAP_SIZE;
+// D142: el semiancho REAL lo gobierna el MENÚ (settings.shadowDistance, default 64 = D130); se aplica en vivo
+// en el useFrame (frustum + téxel del snapping). SHADOW_ORTHO queda como valor INICIAL del JSX.
 
 // Color del height fog para climas de BAJA altura (no llegan al horizonte, así que
 // pueden tener color propio sin costura): lluvia gris, nieve blanca. (Ver weatherConfig.)
@@ -102,6 +103,8 @@ export default function Atmosphere() {
   const net = useRef(getNetClient()).current; // semilla del mundo → altura para anclar la sombra al jugador
   const sun = useRef<THREE.DirectionalLight>(null);
   const moon = useRef<THREE.DirectionalLight>(null);
+  // D142: último semiancho de sombra APLICADO al frustum (para re-proyectar solo cuando el menú lo cambia).
+  const shadowOrthoApplied = useRef(SHADOW_ORTHO);
   const ambient = useRef<THREE.AmbientLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
   const bg = useRef(new THREE.Color()).current;
@@ -217,14 +220,27 @@ export default function Atmosphere() {
     }
 
     if (sun.current) {
-      // SOMBRA ANCLADA AL JUGADOR (RD-3): el frustum ortográfico de sombra (±24 m) SIGUE al jugador. Se
+      // ⭐ D142: distancia de sombras del MENÚ (settings.shadowDistance) aplicada EN VIVO — frustum ortográfico
+      // + téxel del snapping derivados del valor actual (solo se re-proyecta cuando cambia).
+      const ortho = getSettings().shadowDistance;
+      if (shadowOrthoApplied.current !== ortho) {
+        const cam = sun.current.shadow.camera;
+        cam.left = -ortho;
+        cam.right = ortho;
+        cam.top = ortho;
+        cam.bottom = -ortho;
+        cam.updateProjectionMatrix();
+        shadowOrthoApplied.current = ortho;
+      }
+      const shadowTexel = (2 * ortho) / SHADOW_MAP_SIZE;
+      // SOMBRA ANCLADA AL JUGADOR (RD-3): el frustum ortográfico de sombra SIGUE al jugador. Se
       // centra la luz Y su target en el jugador (coord ABSOLUTA, D112 — sin floating-origin). Snapping a
       // téxel: el centro se redondea a la rejilla del shadow map para que el borde NO "hierva" al caminar.
       const pxr = localPlayer.x; // jugador en coord ABSOLUTA
       const pzr = localPlayer.z;
       const py = surfaceHeightAt(net.worldSeed, localPlayer.x, localPlayer.z);
-      const cx = Math.round(pxr / SHADOW_TEXEL) * SHADOW_TEXEL;
-      const cz = Math.round(pzr / SHADOW_TEXEL) * SHADOW_TEXEL;
+      const cx = Math.round(pxr / shadowTexel) * shadowTexel;
+      const cz = Math.round(pzr / shadowTexel) * shadowTexel;
       sun.current.target.position.set(cx, py, cz);
       sun.current.target.updateMatrixWorld(); // el target no está en la escena → actualizar su matriz a mano
       sun.current.position.set(

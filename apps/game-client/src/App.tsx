@@ -1,5 +1,6 @@
 import WorldCanvas from './world/WorldCanvas';
 import PerfHUD from './world/PerfHUD';
+import SettingsMenu from './settings/SettingsMenu';
 import { useNetState } from './net/useNet';
 
 /** Chip discreto de estado de conexión (herramienta de F1, no el HUD del juego — doc 19). */
@@ -43,6 +44,8 @@ export default function App() {
       <WorldCanvas />
       <PerfHUD />
       <NetChip />
+      {/* Menú del juego (Escape · D142): gráficos por ahora; guarda en localStorage (configs de ESTE PC). */}
+      <SettingsMenu />
     </div>
   );
 }
