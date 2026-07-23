@@ -107,6 +107,8 @@ export default function Atmosphere() {
   // cuando el menú los cambia).
   const shadowOrthoApplied = useRef(SHADOW_ORTHO);
   const shadowMapApplied = useRef(SHADOW_MAP_SIZE);
+  /** D149 (A3): alternador del re-render de sombras (media tasa — frame por medio). */
+  const shadowFrameFlip = useRef(false);
   const ambient = useRef<THREE.AmbientLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
   const bg = useRef(new THREE.Color()).current;
@@ -234,13 +236,21 @@ export default function Atmosphere() {
         cam.bottom = -ortho;
         cam.updateProjectionMatrix();
         shadowOrthoApplied.current = ortho;
+        sun.current.shadow.needsUpdate = true; // D149: cambio del menú → re-render inmediato (sin frame viejo)
       }
       if (shadowMapApplied.current !== mapSize) {
         sun.current.shadow.mapSize.set(mapSize, mapSize);
         sun.current.shadow.map?.dispose(); // ⚠️ vigilar con ojos: dispose de RT en vivo (lección D133)
         sun.current.shadow.map = null;
         shadowMapApplied.current = mapSize;
+        sun.current.shadow.needsUpdate = true; // D149: ídem — el RT nuevo se hornea ya
       }
+      // ⭐ SOMBRAS A MEDIA TASA (D149, A3 — aprobado por Carlos): el shadow map se re-renderiza
+      // frame por medio (`autoUpdate=false` en la luz + `needsUpdate` alternado) — el sol se mueve
+      // tan lento que a 30 Hz el borde es idéntico al ojo, y se ahorra un pase de sombras frame por
+      // medio. Si el backend ignorara los flags, degrada al comportamiento de siempre (60 Hz).
+      shadowFrameFlip.current = !shadowFrameFlip.current;
+      if (shadowFrameFlip.current) sun.current.shadow.needsUpdate = true;
       const shadowTexel = (2 * ortho) / mapSize;
       // SOMBRA ANCLADA AL JUGADOR (RD-3): el frustum ortográfico de sombra SIGUE al jugador. Se
       // centra la luz Y su target en el jugador (coord ABSOLUTA, D112 — sin floating-origin). Snapping a
@@ -296,6 +306,7 @@ export default function Atmosphere() {
       <directionalLight
         ref={sun}
         castShadow
+        shadow-autoUpdate={false}
         shadow-intensity={SUN_SHADOW_INTENSITY}
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}

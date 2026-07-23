@@ -4,7 +4,8 @@ import { CHUNK_SIZE } from '@polyheim/terrain';
 import { detailFade, uDetailFadeStart, uDetailFadeEnd } from '../lod';
 import type { FloatNode } from '../scatter/nodeTypes';
 import { bakeFoliageTint, bakeRockTint, createFoliageMaterial, createRockMaterial } from '../scatter/scatterMaterial';
-import { placeScatterInto, type ScatterItem } from './scatterPlacement';
+import { type ScatterItem } from './scatterPlacement';
+import { genPool } from './genPool';
 import { SPECIES, type SpeciesDef } from './scatterSpecies';
 
 /**
@@ -113,6 +114,11 @@ export class ScatterManager {
   private readonly _byPool: ScatterItem[][] = []; // agrupación temporal de items por pool en loadChunk
   private centerX = 0;
   private centerZ = 0;
+  /** Chunks cuya SIEMBRA corre en un worker (D149): no re-despachar mientras llega. */
+  private readonly inflight = new Set<string>();
+  /** Época de mundo (D149): sube al cambiar la semilla/dispose — invalida siembras en vuelo. */
+  private epoch = 0;
+  private disposed = false;
 
   constructor(scene: THREE.Scene, seed: number) {
     this.seed = seed;
@@ -155,6 +161,10 @@ export class ScatterManager {
 
     const mesh = new THREE.InstancedMesh(geo, mat, CAPACITY);
     mesh.count = 0;
+    // B4 (D149, aprobado por Carlos): el REFLEJO del agua omite la vegetación FINA (rocas/agujas)
+    // pero CONSERVA los árboles («déjame los árboles»). En agua con olas la diferencia es invisible
+    // y se ahorra dibujar miles de instancias en el pase espejo. Mismo mecanismo que sol/estrellas.
+    mesh.userData.hideFromReflection = isRock;
     // Sombras del scatter CERCANO (pedido de Carlos): las instancias dentro del frustum de sombra del sol
     // (±SHADOW_ORTHO m alrededor del jugador, ver Atmosphere) proyectan sombra → el mundo deja de verse plano lejos
     // del claro. El frustum se mantiene POR DEBAJO de FADE_START (120 m) para que solo caigan árboles OPACOS: sin el
@@ -276,10 +286,32 @@ export class ScatterManager {
 
   // ---------- Carga / descarga de chunks ----------
 
-  /** Carga el chunk `key`: siembra, agrupa por especie, reserva rangos y escribe (subida PARCIAL). */
+  /**
+   * Carga el chunk `key` (D149): la SIEMBRA (muestreo procedural, lo caro) va al pool de workers si
+   * hay (async → `commitChunk` al llegar, con descartes); inline si no (tests: síncrono como siempre,
+   * bit-idéntico por determinismo). Escribir instancias/rangos SIEMPRE queda en el hilo principal.
+   */
   private loadChunk(key: string, cx: number, cz: number): void {
-    const items: ScatterItem[] = [];
-    placeScatterInto(items, this.seed, cx, cz);
+    const res = genPool.requestScatter(this.seed, cx, cz);
+    if (res instanceof Promise) {
+      this.inflight.add(key);
+      const epoch = this.epoch;
+      void res.then((items) => {
+        this.inflight.delete(key);
+        if (this.disposed || epoch !== this.epoch || this.loaded.has(key)) return;
+        // ¿Sigue dentro del radio de carga? (el jugador pudo alejarse mientras el worker sembraba)
+        const pcx = Math.floor(this.centerX / CHUNK_SIZE);
+        const pcz = Math.floor(this.centerZ / CHUNK_SIZE);
+        if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > keepRadius()) return;
+        this.commitChunk(key, items);
+      });
+      return;
+    }
+    this.commitChunk(key, res);
+  }
+
+  /** Agrupa por especie, reserva rangos y escribe (subida PARCIAL) — con los items YA sembrados. */
+  private commitChunk(key: string, items: ScatterItem[]): void {
     // agrupar por pool
     for (const g of this._byPool) g.length = 0;
     for (const it of items) {
@@ -410,6 +442,8 @@ export class ScatterManager {
 
     if (seed !== this.seed) {
       this.seed = seed;
+      this.epoch++; // D149: siembras en vuelo del mundo viejo → descartadas al llegar
+      this.inflight.clear();
       // mundo nuevo: descargar todo y reiniciar los pools.
       for (const key of [...this.loaded.keys()]) this.unloadChunk(key);
       this.flushUploads();
@@ -435,7 +469,7 @@ export class ScatterManager {
         const cx = pcx + dx;
         const cz = pcz + dz;
         const key = `${cx},${cz}`;
-        if (this.loaded.has(key)) continue;
+        if (this.loaded.has(key) || this.inflight.has(key)) continue;
         pending.push({ cx, cz, key, dist: this.keyDist(cx, cz) });
       }
     }
@@ -470,6 +504,9 @@ export class ScatterManager {
   }
 
   dispose(): void {
+    this.disposed = true; // D149: siembras en vuelo no deben escribir sobre pools muertos
+    this.epoch++;
+    this.inflight.clear();
     for (const pool of this.pools) {
       this.group.remove(pool.mesh);
       pool.mesh.geometry.dispose();

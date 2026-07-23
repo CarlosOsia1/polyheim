@@ -7,8 +7,10 @@ import {
   float,
   vec2,
   vec3,
+  vec4,
   mix,
   max,
+  min,
   saturate,
   smoothstep,
   length,
@@ -24,6 +26,10 @@ import {
   cameraPosition,
   cameraNear,
   cameraFar,
+  cameraViewMatrix,
+  cameraProjectionMatrix,
+  Loop,
+  If,
   dFdx,
   dFdy,
   mx_noise_float,
@@ -43,6 +49,7 @@ import {
 } from 'three/tsl';
 import type { FloatNode, Vec2Node, Vec3Node } from './scatter/nodeTypes';
 import { uDetailFadeStart, uDetailFadeEnd } from './lod';
+import { atmo } from './atmosphereRuntime';
 import { getSettings, subscribeSettings } from '../settings/settingsStore';
 
 // Umbral de detalle VIVO (D142): uniforms compartidos de lod.ts — el slider del menú los mueve sin rebuild.
@@ -178,7 +185,15 @@ const FRESNEL_STR = 0.35; // «sheen» al rasante: cuánto se ACLARA el borde de
 // SOL/halo/LUNA/estrellas del render de reflexión (D123, S7: mata el overdraw del sol que trababa; la luna se
 // sintetiza aparte como moonglade). El CIELO (domo) SÍ se refleja ahora (D123 REABRE la cláusula «el agua no refleja
 // el cielo» de D117: da qué reflejar día y noche). Ponderada por Fresnel: al rasante refleja el entorno, ~0 desde arriba.
+// ── ⭐ SSPR (D150, C6): reflejo en ESPACIO DE PANTALLA — parámetros del raymarch. ──
+const SSPR_STEPS = 24; //     pasos del march (con paso cuadrático: denso cerca, laxo lejos)
+const SSPR_MAX_DIST = 48; //  alcance del rayo reflejado (m) ≈ el alcance del reflejo (50 m, D138)
+const SSPR_BIAS = 0.08; //    sesgo anti-acné (m): no aceptar el golpe justo EN la superficie
+const SSPR_EDGE = 0.08; //    fade del reflejo hacia el borde de pantalla (fracción de uv)
+const SSPR_DISTORT = 0.5; //  desvío del rayo por la normal de ola (el rizado; análogo a REFLECT_DISTORT)
 const REFLECT_STRENGTH = 0.9; //   cuánto pesa el reflejo al rasante (0 = sin reflejo · 1 = espejo pleno al rasante)
+const REFLECT_VERTICAL_MIN = 0.35; // ⭐ piso del reflejo al mirar VERTICAL (S10, pedido de Carlos): 0 = física pura
+//                                    (Fresnel se va a 0 desde arriba, lo de antes) · 1 = espejo pleno siempre. Afinable a ojos.
 const REFLECT_DISTORT = 0.03; //   cuánto ondula el reflejo con la normal de ola (0.02–0.05)
 const REFLECT_BIOME_TINT = 0.3; // cuánto TIÑE el reflejo hacia el color del agua del bioma (0 = espejo puro · 1 = teñido)
 const REFLECT_RES = 0.75; //       resolución del render de reflexión (× drawingBuffer) — nítido (0.4 se veía pixelado)
@@ -275,6 +290,10 @@ export type WaterMaterialOpts = {
   /** Destellos (glint del sol + sparkle + sendero lunar): 4-5 ruidos por píxel. El material LEJANO (D140) los
    *  compila fuera (a >165 m el D137 ya los funde a 0 — quitarlos no cambia un píxel). */
   glints?: boolean;
+  /** ⭐ SSPR (D150, C6 — BETA tras el toggle del menú): el reflejo se calcula en ESPACIO DE PANTALLA
+   *  (raymarch contra el framebuffer) en vez del reflector planar → CERO re-render de escena. Con esto
+   *  activo NO se crea reflector aunque `reflectRes > 0`. */
+  sspr?: boolean;
   /** ⭐ D144 (solo RÍOS): FIN DEL AGUA POR PÍXEL — funde la opacidad a 0 en [alcance−40, alcance] con la
    *  distancia REAL del fragmento (uniforms vivos del slider). El río termina en un arco de distancia exacta,
    *  no en el borde duro de un tile. OPT-IN (los lagos son finitos y no lo necesitan). */
@@ -315,6 +334,7 @@ export function createWaterMaterial(
   const fGlints = opts?.glints !== false;
   const fRefr = opts?.refraction === true; // ⚠️ OPT-IN (los demás son opt-out): gráficos altos, D142
   const fViewFade = opts?.viewFade === true; // ⚠️ OPT-IN: solo los materiales del RÍO (D144)
+  const fSspr = opts?.sspr === true; // ⚠️ OPT-IN (D150, BETA): reflejo en espacio de pantalla, sin reflector
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
   // mi useFrame) → las olas/espuma/glint se mueven SIEMPRE, inmune a cualquier problema del update de uniforms.
   const rWaterU = uniform(rWater);
@@ -341,13 +361,17 @@ export function createWaterMaterial(
   const moonDirU = uniform(new THREE.Vector3(0, 1, 0));
   const moonColU = uniform(new THREE.Color('#cfd8ff'));
   const moonIntU = uniform(0);
+  // ⭐ SSPR (D150 v3): colores del CIELO del bus `atmo` (los MISMOS del domo) — el fallback analítico
+  // del rayo fuera de pantalla. Solo los alimenta el tick en modo SSPR; en clásico quedan sin uso.
+  const skyTopU = uniform(new THREE.Color('#14120f'));
+  const skyHorU = uniform(new THREE.Color('#1b1814'));
 
   // ⭐ REFLEXIÓN PLANAR (S6): nodo `reflector` — renderiza la escena desde una cámara ESPEJO al plano del agua a un
   // render target y lo muestrea. Se auto-actualiza en el ciclo de nodos → coexiste con el post de AtmosphereFX sin
   // tocarlo. `bounces:false` = 1 render/frame. Su `.target` (el plano espejo) lo ancla `Water.tsx` al nivel del lago.
   // `reflectRes <= 0` (D131, experimento de Carlos «quitemos todo el reflejo a ver cuántos fps suben»): SIN
   // reflector — ni nodo ni re-render de escena; el término de reflejo cae al color de bajío del bioma (mate).
-  const refl = reflectRes > 0 ? reflector({ resolutionScale: reflectRes, bounces: false, generateMipmaps: false, samples: 0 }) : null;
+  const refl = reflectRes > 0 && !fSspr ? reflector({ resolutionScale: reflectRes, bounces: false, generateMipmaps: false, samples: 0 }) : null;
   // ⭐⭐ FIX DEL FREEZE (raíz CONFIRMADA con el código de three@0.184.0): el reflector solo excluye SU PROPIO mesh
   // (`ReflectorNode.js:544/578`), NO los otros lagos. Así, el reflejo del lago A dibujaba la SUPERFICIE del lago B
   // adentro; y esa superficie muestrea el framebuffer en vivo (`viewportSharedTexture`/`viewportDepthTexture`) para
@@ -613,7 +637,93 @@ export function createWaterMaterial(
   if (refl !== null) {
     refl.uvNode = refl.uvNode!.add(nFlat.xz.mul(REFLECT_DISTORT).mul(saturate(waterMeters.mul(0.6))));
   }
-  const reflCol = (refl !== null ? refl.rgb : shallow) as unknown as Vec3Node;
+  // ── ⭐⭐ SSPR (D150, C6 aprobado por Carlos): REFLEJO EN ESPACIO DE PANTALLA (patrón Ghost Recon
+  //    Wildlands) — en vez de re-renderizar la escena desde una cámara espejo (el costo dominante del
+  //    agua, D134), se RAYMARCHEA el rayo reflejado contra el DEPTH del framebuffer de opacos
+  //    (`viewportDepthTexture`, la MISMA ruta viewZ verificada que ya usa la profundidad del agua) y se
+  //    muestrea el COLOR ya pintado (`viewportSharedTexture`, el mismo de la refracción). CERO re-render
+  //    de escena. Límite inherente del método: lo que la pantalla NO VE (detrás de cámara, ocluido,
+  //    fuera de encuadre) no se puede reflejar → esos rayos caen al color de bajío (el mismo fallback
+  //    del modo sin reflector, D131) con fade en los bordes. Nota: los astros y el agua misma NO están
+  //    en el buffer de opacos → quedan fuera del reflejo, exactamente como el planar (D123).
+  let ssprCol: Vec3Node | null = null;
+  if (fSspr) {
+    const vDir = normalize(positionWorld.sub(cameraPosition)) as unknown as Vec3Node;
+    // Rayo ESPEJO sobre el plano horizontal + rizado por la normal de ola (análogo del REFLECT_DISTORT
+    // del reflector clásico, modulado por profundidad igual que allá).
+    const ripple = nFlat.xz.mul(SSPR_DISTORT).mul(saturate(waterMeters.mul(0.6))) as unknown as Vec2Node;
+    const rdir = normalize(vec3(vDir.x.add(ripple.x), vDir.y.negate(), vDir.z.add(ripple.y)));
+    // ⚠️ ESTRUCTURA OBLIGADA POR WGSL (fix del «no se ve nada» de Carlos): `textureSample` exige flujo
+    // de control UNIFORME — NO puede vivir dentro de un If data-dependent. Por eso: (1) el DEPTH se
+    // muestrea INCONDICIONALMENTE en cada paso del loop (uv clampeada); (2) el If solo asigna
+    // variables (aritmética: legal); (3) el COLOR se muestrea DESPUÉS del loop (2 samples, uniforme).
+    const hitUv = vec2(0.5, 0.5).toVar();
+    const hasHit = float(0).toVar();
+    const hitEdge = float(0).toVar();
+    // v4 (fix del reporte de Carlos «subo el ángulo y sigue sin reflejo»): el golpe ya NO es una banda
+    // de grosor fijo — con cámara PICADA el rayo sube tan empinado que un paso entero SALTABA los 2 m
+    // de banda (árboles/orilla/avatar quedaban entre dos muestras y jamás golpeaban; al rasante el rayo
+    // roza las superficies despacio y por eso sí funcionaba). Ahora es detección de CRUCE (delante en el
+    // paso anterior → detrás en este = golpe), que ningún tamaño de paso puede saltarse.
+    const prevBehind = float(0).toVar();
+    Loop({ start: 1, end: SSPR_STEPS, condition: '<=' }, ({ i }) => {
+      // Paso CUADRÁTICO: denso cerca (contactos nítidos), laxo lejos (el reflejo lejano va rizado igual).
+      const fi = float(i as unknown as FloatNode).div(SSPR_STEPS);
+      const t = fi.mul(fi).mul(SSPR_MAX_DIST);
+      const P = positionWorld.add(rdir.mul(t));
+      const vp = cameraViewMatrix.mul(vec4(P, 1));
+      const clip = cameraProjectionMatrix.mul(vp);
+      const ndc = clip.xyz.div(clip.w.max(1e-6));
+      // NDC → uv de framebuffer (v hacia ABAJO — la convención de screenUV/viewportTexture).
+      const uvS = vec2(ndc.x.mul(0.5).add(0.5), float(0.5).sub(ndc.y.mul(0.5)));
+      const uvC = vec2(saturate(uvS.x), saturate(uvS.y)); // clamp: el sample fuera de pantalla no cuenta (valid=0)
+      // Sample de depth SIN condicional (flujo uniforme) + veredicto por ARITMÉTICA.
+      const sceneZ = perspectiveDepthToViewZ(viewportDepthTexture(uvC), cameraNear, cameraFar);
+      const rayZ = vp.z;
+      const valid = step(float(1e-4), clip.w)
+        .mul(step(float(0), uvS.x))
+        .mul(step(uvS.x, float(1)))
+        .mul(step(float(0), uvS.y))
+        .mul(step(uvS.y, float(1)));
+      // viewZ NEGATIVO hacia adelante (la ruta verificada del agua): ¿este punto quedó DETRÁS de lo visto?
+      const behindNow = valid.mul(step(rayZ, sceneZ.sub(SSPR_BIAS)));
+      If(behindNow.greaterThan(0.5).and(prevBehind.equal(0)).and(hasHit.equal(0)), () => {
+        hitUv.assign(uvS);
+        hasHit.assign(1);
+        // Fade hacia el borde de pantalla: los agujeros del método mueren suaves, sin corte duro.
+        hitEdge.assign(saturate(min(min(uvS.x, oneMinus(uvS.x)), min(uvS.y, oneMinus(uvS.y))).div(SSPR_EDGE)));
+      });
+      prevBehind.assign(behindNow);
+    });
+    // ── MISS = CIELO (fix del «se ve desactivado»): el reflejo dominante de un lago ES el cielo, y el
+    // domo SÍ está en el buffer de opacos — en vez de caer al bajío, el rayo sin golpe muestrea lo que
+    // ve a su distancia máxima (cielo, o colinas más allá del alcance). Igual que el planar (D123:
+    // domo sí, astros no — los astros son aditivos/transparentes y no viven en el buffer de opacos).
+    const skyP = positionWorld.add(rdir.mul(SSPR_MAX_DIST));
+    const skyVp = cameraViewMatrix.mul(vec4(skyP, 1));
+    const skyClip = cameraProjectionMatrix.mul(skyVp);
+    const skyNdc = skyClip.xyz.div(skyClip.w.max(1e-6));
+    const skyUv = vec2(skyNdc.x.mul(0.5).add(0.5), float(0.5).sub(skyNdc.y.mul(0.5)));
+    const skyValid = step(float(1e-4), skyClip.w)
+      .mul(step(float(0), skyUv.x))
+      .mul(step(skyUv.x, float(1)))
+      .mul(step(float(0), skyUv.y))
+      .mul(step(skyUv.y, float(1)))
+      .mul(saturate(min(min(skyUv.x, oneMinus(skyUv.x)), min(skyUv.y, oneMinus(skyUv.y))).div(SSPR_EDGE)));
+    // Los DOS samples de color, fuera del loop y sin condicional (uniforme). uv clampeadas por seguridad.
+    const colHit = viewportSharedTexture(vec2(saturate(hitUv.x), saturate(hitUv.y))).rgb as unknown as Vec3Node;
+    const colSky = viewportSharedTexture(vec2(saturate(skyUv.x), saturate(skyUv.y))).rgb as unknown as Vec3Node;
+    // ── ⭐ v3 (fix del reporte de Carlos «mirando hacia abajo el reflejo se pierde»): el rayo espejo de
+    // una cámara PICADA apunta al cielo DETRÁS/ENCIMA de la cámara — fuera de pantalla, sin píxel que
+    // muestrear. Fallback ANALÍTICO: el MISMO gradiente cenit→horizonte del domo (SkyDome), evaluado en
+    // la dirección del rayo con los colores vivos de `atmo` → el cielo se refleja a CUALQUIER ángulo,
+    // idéntico al que el SSPR ya muestrea del framebuffer cuando el rayo sí cae dentro del encuadre.
+    const skyGradT = smoothstep(float(-0.12), float(0.55), rdir.y).oneMinus();
+    const skyAnalytic = mix(skyTopU as unknown as Vec3Node, skyHorU as unknown as Vec3Node, skyGradT) as unknown as Vec3Node;
+    const missCol = mix(skyAnalytic, colSky, skyValid as unknown as FloatNode) as unknown as Vec3Node;
+    ssprCol = mix(missCol, colHit, hasHit.mul(hitEdge) as unknown as FloatNode) as unknown as Vec3Node;
+  }
+  const reflCol = (ssprCol ?? (refl !== null ? refl.rgb : shallow)) as unknown as Vec3Node;
   const reflTinted = mix(reflCol, reflCol.mul(shallow) as unknown as Vec3Node, float(REFLECT_BIOME_TINT));
   // ⭐ S7: tinte lunar SUTIL del reflejo de noche (el cielo reflejado ya es frío; esto lo refuerza con el color REAL
   // de la luna, modulado por presencia de luna). D117: MODULA sobre lo derivado del bioma/cielo, no lo reemplaza.
@@ -626,7 +736,11 @@ export function createWaterMaterial(
   // es geométrico (igual día y noche); lo que baja de noche es la RADIANCIA. Sin luna → NIGHT_SHEEN_NOMOON (piso: el
   // cielo aún se refleja); con luna alta+brillante → NIGHT_SHEEN pleno. NUNCA 0 (apagarlo deja el agua muerta y plana).
   const nightSheen = mix(float(NIGHT_SHEEN_NOMOON), float(NIGHT_SHEEN), moonPresence);
-  const reflFres = pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5))
+  // ⭐ PISO VERTICAL del reflejo (pedido de Carlos, S10 — «desde un ángulo vertical se pierde el
+  // reflejo»): la curva es Fresnel-Schlick pow5 — física real (el agua vista desde arriba refleja
+  // ~2%) — pero estilizada con un PISO: aun mirando vertical queda REFLECT_VERTICAL_MIN de espejo.
+  // 0 = física pura (lo de antes) · 1 = espejo pleno a cualquier ángulo. Aplica a AMBOS modos.
+  const reflFres = mix(float(REFLECT_VERTICAL_MIN), float(1), pow(oneMinus(saturate(dot(nFlat, viewDir))), float(5)))
     .mul(REFLECT_STRENGTH)
     .mul(mix(nightSheen, float(1), sunUp))
     .mul(reflLod); // D138: a >50 m el reflejo pesa 0 → seguro congelar su RT (setReflectorActive)
@@ -749,6 +863,12 @@ export function createWaterMaterial(
       if (moonDir) moonDirU.value.copy(moonDir);
       if (moonCol) moonColU.value.copy(moonCol);
       if (moonInt !== undefined) moonIntU.value = moonInt;
+      if (fSspr) {
+        // Cielo del fallback analítico (D150 v3): los MISMOS colores vivos que pinta el domo.
+        const p = atmo.current;
+        skyTopU.value.setRGB(p.skyTop[0], p.skyTop[1], p.skyTop[2], THREE.SRGBColorSpace);
+        skyHorU.value.setRGB(p.skyHorizon[0], p.skyHorizon[1], p.skyHorizon[2], THREE.SRGBColorSpace);
+      }
     },
     setSeason: (tintLinear, strength) => {
       seasonTintU.value.copy(tintLinear);

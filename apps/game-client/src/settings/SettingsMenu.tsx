@@ -275,6 +275,14 @@ export default function SettingsMenu() {
             ))}
           </ChipRow>
         ) : null}
+        {s.waterReflections ? (
+          // D150 (C6): modo del reflejo — clásico (reflector planar) vs espacio de pantalla (BETA, casi
+          // gratis en GPU; lo que la pantalla no ve no se refleja). La calidad de arriba solo aplica al clásico.
+          <ChipRow label="modo de reflejo" hint="pantalla = beta, casi gratis">
+            <Chip active={s.reflectionMode === 'planar'} label="clásico" onClick={() => updateSettings({ reflectionMode: 'planar' })} />
+            <Chip active={s.reflectionMode === 'sspr'} label="pantalla" onClick={() => updateSettings({ reflectionMode: 'sspr' })} />
+          </ChipRow>
+        ) : null}
         <Slider
           label="alcance del agua de ríos"
           hint="la niebla esconde el resto"

@@ -388,7 +388,7 @@ function RiverWater() {
   const cfg = useSyncExternalStore(subscribeSettings, getSettings);
   // D142/D143: SOLO los ajustes que cambian el MATERIAL re-hornean (deps primitivas). El alcance del agua
   // (`riverWaterDistance`) se lee EN VIVO en el culling — cambiarlo no reconstruye nada.
-  const { waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality } = cfg;
+  const { waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality, reflectionMode } = cfg;
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
   const moonDirVec = useRef(new THREE.Vector3()).current;
@@ -403,12 +403,15 @@ function RiverWater() {
     // ÚNICO recorte es el depth-buffer (terrainEdge) → conforma la lámina al cauce tallado, como el lago.
     // Reflector del RÍO: ON por defecto (D143, decisión de Carlos) — su costo quedó domado por el gate de
     // 50 m (D138: a más de eso NO re-renderiza la escena) + el LOD D137/D140. El menú lo apaga/gradúa.
+    // D150 (C6, BETA): en modo SSPR el reflejo va por espacio de pantalla — reflectRes 0 (SIN reflector,
+    // cero re-render de escena) y el flag `sspr` enciende el raymarch en el shader. Clásico = como siempre.
+    const ssprOn = waterReflections && reflectionMode === 'sspr';
     const { material, tick, setSeason, reflector, setReflectorActive } = createWaterMaterial(
       1e5,
       1e5,
-      waterReflections ? RIVER_REFLECT_RES[reflectionQuality] : 0,
+      waterReflections && !ssprOn ? RIVER_REFLECT_RES[reflectionQuality] : 0,
       // menú de gráficos (D142) + fin del agua por píxel (D144: el río muere en un arco de distancia, no en tiles)
-      { waves: waterWaves, foam: waterFoam, refraction: waterRefraction, viewFade: true },
+      { waves: waterWaves, foam: waterFoam, refraction: waterRefraction, viewFade: true, sspr: ssprOn },
     );
     // ⭐ MATERIAL BARATO LEJANO (D140) para los tiles GRUESOS (>165 m) — la MAYORÍA del área de río visible.
     // Sin refracción (cero copia/lectura de framebuffer), sin espuma/worley, sin destellos, sin olas, sin
@@ -458,7 +461,7 @@ function RiverWater() {
       baseY,
       seed,
     };
-  }, [worldSeed, waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality]);
+  }, [worldSeed, waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality, reflectionMode]);
 
   useFrame((state) => {
     const p = atmo.current;

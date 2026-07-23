@@ -12,7 +12,8 @@
  */
 
 import * as THREE from 'three';
-import { buildTileGeometry, DEFAULT_SKIRT_DEPTH } from './chunkGeometry';
+import { DEFAULT_SKIRT_DEPTH } from './chunkGeometry';
+import { genPool, type TileResult } from './genPool';
 import {
   collectLeavesInto,
   resolutionForLevel,
@@ -45,6 +46,13 @@ export class TerrainManager {
   private readonly chunks = new Map<string, ChunkEntry>();
   /** Tiles CONSTRUIDOS pero INVISIBLES: esperan el swap atómico contra el/los stale que solapan (D108). */
   private readonly staging = new Map<string, ChunkEntry>();
+  /** Tiles cuya generación corre EN UN WORKER (D149): evita re-despachar mientras llega. */
+  private readonly inflight = new Set<string>();
+  /** Último set deseado (D149): un resultado de worker que ya no se desea al llegar se DESCARTA. */
+  private desired = new Set<string>();
+  /** Época de mundo (D149): sube al cambiar la semilla/dispose — invalida resultados en vuelo. */
+  private epoch = 0;
+  private disposed = false;
   private seed: number;
   private cfg: ClipmapConfig;
   private readonly scratch: ClipmapLeaf[] = [];
@@ -67,17 +75,45 @@ export class TerrainManager {
     return `${leaf.level},${leaf.tx},${leaf.tz}`;
   }
 
-  private build(leaf: ClipmapLeaf, key: string): ChunkEntry {
+  /**
+   * Despacha la GENERACIÓN del tile (D149): al pool de workers si hay (async → llega a staging al
+   * resolverse, con descarte por época/deseo), o inline si no (tests/fallback: MISMO comportamiento
+   * síncrono de siempre — el resultado es bit-idéntico por determinismo del campo global).
+   */
+  private dispatchBuild(leaf: ClipmapLeaf, key: string): void {
     const tileSize = this.cfg.baseTile * 2 ** leaf.level;
     const resolution = resolutionForLevel(this.cfg, leaf.level);
     const skirt = Math.min(Math.max((tileSize / resolution) * SKIRT_CELL_FACTOR, DEFAULT_SKIRT_DEPTH), MAX_SKIRT_DEPTH);
     const originX = leaf.tx * tileSize;
     const originZ = leaf.tz * tileSize;
-    const { positions, colors, indices } = buildTileGeometry(this.seed, originX, originZ, tileSize, resolution, skirt);
+    const res = genPool.requestTile(this.seed, originX, originZ, tileSize, resolution, skirt);
+    if (res instanceof Promise) {
+      this.inflight.add(key);
+      const epoch = this.epoch;
+      void res.then((arrays) => {
+        this.inflight.delete(key);
+        // Descartes (D149): mundo re-sembrado/dispose, o el clipmap ya no desea este tile, o alguien
+        // lo construyó mientras tanto (carrera benigna) → el resultado se tira, sin tocar la escena.
+        if (this.disposed || epoch !== this.epoch || !this.desired.has(key)) return;
+        if (this.chunks.has(key) || this.staging.has(key)) return;
+        const entry = this.materialize(leaf, key, originX, originZ, arrays);
+        entry.mesh.visible = false; // el swap atómico (D108) lo promueve en el próximo update
+        this.staging.set(key, entry);
+      });
+    } else {
+      const entry = this.materialize(leaf, key, originX, originZ, res);
+      entry.mesh.visible = false;
+      this.staging.set(key, entry);
+    }
+  }
+
+  /** Arma el BufferGeometry/mesh con los typed arrays YA generados (esto es lo único que queda en el
+   *  hilo principal: barato — la GPU sube los buffers; el muestreo pesado ocurrió en el worker). */
+  private materialize(leaf: ClipmapLeaf, key: string, originX: number, originZ: number, arrays: TileResult): ChunkEntry {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('soilColor', new THREE.BufferAttribute(colors, 3)); // color de suelo por bioma (H3)
-    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    geo.setAttribute('position', new THREE.BufferAttribute(arrays.positions, 3));
+    geo.setAttribute('soilColor', new THREE.BufferAttribute(arrays.colors, 3)); // color de suelo por bioma (H3)
+    geo.setIndex(new THREE.BufferAttribute(arrays.indices, 1));
     geo.computeBoundingSphere(); // frustum culling
     const mesh = new THREE.Mesh(geo, this.material);
     mesh.position.set(originX, 0, originZ); // vértices LOCALES; el mesh se ancla en el origen del tile
@@ -129,6 +165,7 @@ export class TerrainManager {
     collectLeavesInto(this.scratch, px, pz, this.cfg);
     const desired = new Set<string>();
     for (const leaf of this.scratch) desired.add(TerrainManager.key(leaf));
+    this.desired = desired; // D149: los resultados de worker que lleguen tarde validan contra ESTE set
 
     // 1) staging que dejó de desearse mientras esperaba su swap (churn) → dispose directo (nunca fue visible).
     for (const [k, entry] of this.staging) {
@@ -143,7 +180,7 @@ export class TerrainManager {
     const pending: { leaf: ClipmapLeaf; key: string; dist: number }[] = [];
     for (const leaf of this.scratch) {
       const key = TerrainManager.key(leaf);
-      if (this.chunks.has(key) || this.staging.has(key)) continue;
+      if (this.chunks.has(key) || this.staging.has(key) || this.inflight.has(key)) continue;
       const s = this.cfg.baseTile * 2 ** leaf.level;
       const cx = (leaf.tx + 0.5) * s;
       const cz = (leaf.tz + 0.5) * s;
@@ -152,9 +189,7 @@ export class TerrainManager {
     pending.sort((a, b) => a.dist - b.dist);
     for (let i = 0; i < pending.length && i < MAX_BUILDS_PER_UPDATE; i++) {
       const p = pending[i]!;
-      const entry = this.build(p.leaf, p.key);
-      entry.mesh.visible = false;
-      this.staging.set(p.key, entry);
+      this.dispatchBuild(p.leaf, p.key); // workers: async → staging al llegar; fallback: síncrono
     }
 
     // 3) desmontar cada stale cuya área ya está COMPLETAMENTE cubierta por tiles listos (visibles o
@@ -205,6 +240,8 @@ export class TerrainManager {
   }
 
   private clear(): void {
+    this.epoch++; // D149: cualquier resultado de worker en vuelo pertenece al mundo viejo → se descarta
+    this.inflight.clear();
     for (const entry of this.chunks.values()) this.disposeChunk(entry);
     this.chunks.clear();
     for (const entry of this.staging.values()) this.disposeChunk(entry);
@@ -217,6 +254,7 @@ export class TerrainManager {
   }
 
   dispose(): void {
+    this.disposed = true; // D149: los workers en vuelo no deben materializar sobre una escena muerta
     this.clear();
     this.scene.remove(this.group);
     this.material.dispose();

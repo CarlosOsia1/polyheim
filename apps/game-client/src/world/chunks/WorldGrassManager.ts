@@ -66,6 +66,9 @@ export class WorldGrassManager {
     this.mesh.count = 0;
     this.mesh.castShadow = false; // cientos de briznas = ruido de sombra
     this.mesh.frustumCulled = false;
+    // B4 (D149): el PASTO no va al reflejo del agua (miles de briznas invisibles en el espejo con
+    // olas; los ÁRBOLES sí se reflejan — decisión de Carlos). Mismo flag que sol/luna/estrellas.
+    this.mesh.userData.hideFromReflection = true;
     this.group.add(this.mesh);
     scene.add(this.group);
   }

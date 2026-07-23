@@ -23,6 +23,13 @@ export const VIEW_DISTANCE_PRESETS = Object.keys(VIEW_DISTANCE_LEVELS) as ViewDi
 export type ReflectionQuality = 'baja' | 'media' | 'alta';
 export const REFLECTION_QUALITIES: readonly ReflectionQuality[] = ['baja', 'media', 'alta'];
 
+/** MODO del reflejo del agua (D150, C6): `sspr` = espacio de pantalla (DEFAULT desde v4, confirmado por
+ *  ojos de Carlos — raymarch contra el framebuffer: casi gratis, cielo reflejado a cualquier ángulo);
+ *  `planar` = reflector clásico (re-render de escena, más caro; queda como comparación mientras la beta
+ *  del SSPR madura). Solo aplica con `waterReflections` encendido. */
+export type ReflectionMode = 'planar' | 'sspr';
+export const REFLECTION_MODES: readonly ReflectionMode[] = ['planar', 'sspr'];
+
 /** Tamaños válidos del shadow map (px). */
 export const SHADOW_MAP_SIZES = [1024, 2048, 4096] as const;
 export type ShadowMapSize = (typeof SHADOW_MAP_SIZES)[number];
@@ -49,6 +56,8 @@ export type Settings = {
   waterReflections: boolean;
   /** Calidad (resolución) de esos reflejos. */
   reflectionQuality: ReflectionQuality;
+  /** Modo del reflejo (D150): clásico (planar) o espacio de pantalla (sspr, BETA). */
+  reflectionMode: ReflectionMode;
   /** Alcance de render del agua de RÍOS (m, D135/D136: 320 por defecto; la niebla esconde el resto). */
   riverWaterDistance: number;
 };
@@ -80,6 +89,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, Settings> = {
     waterRefraction: false,
     waterReflections: false,
     reflectionQuality: 'baja',
+    reflectionMode: 'sspr',
     riverWaterDistance: 200,
   },
   medio: {
@@ -93,6 +103,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, Settings> = {
     waterRefraction: false,
     waterReflections: true,
     reflectionQuality: 'media',
+    reflectionMode: 'sspr',
     riverWaterDistance: 320,
   },
   alto: {
@@ -106,6 +117,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, Settings> = {
     waterRefraction: false,
     waterReflections: true,
     reflectionQuality: 'media',
+    reflectionMode: 'sspr',
     riverWaterDistance: 400,
   },
   ultra: {
@@ -119,6 +131,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, Settings> = {
     waterRefraction: true,
     waterReflections: true,
     reflectionQuality: 'alta',
+    reflectionMode: 'sspr',
     riverWaterDistance: 520,
   },
 };
@@ -184,6 +197,9 @@ function sanitize(parsed: Partial<Settings>): Settings {
     reflectionQuality: REFLECTION_QUALITIES.includes(parsed.reflectionQuality as ReflectionQuality)
       ? (parsed.reflectionQuality as ReflectionQuality)
       : d.reflectionQuality,
+    reflectionMode: REFLECTION_MODES.includes(parsed.reflectionMode as ReflectionMode)
+      ? (parsed.reflectionMode as ReflectionMode)
+      : d.reflectionMode,
     riverWaterDistance:
       typeof parsed.riverWaterDistance === 'number' && Number.isFinite(parsed.riverWaterDistance)
         ? clamp(Math.round(parsed.riverWaterDistance), RIVER_WATER_DIST_MIN, RIVER_WATER_DIST_MAX)
