@@ -21,7 +21,7 @@ import { warpCoords } from './field/domainWarp';
 import { ridged, type RidgedParams } from './field/ridged';
 import { clearingFactor } from './originClearing';
 import { reliefAt } from './biome/relief';
-import { composeLakeTest, composeRiver } from './water';
+import { composeRiver } from './water';
 import { DEFAULT_TERRAIN, SUBSEED, type TerrainConfig } from './config';
 import type { Noise2, Vec3, HeightNormal } from './types';
 
@@ -79,15 +79,13 @@ export function heightAt(seed: number, x: number, z: number): number {
 }
 
 /**
- * Altura ACABADA del suelo: base modulada por bioma + agua compuesta (D116). S4.3 en curso — hoy compone
- * la CUENCA CONTENIDA del LAGO-TEST (P1/P2, `composeLakeTest`: fondo + labio que contiene el agua); P4
- * sumará la talla de los ríos por drenaje y el conforme de camino. Es la fuente ÚNICA de verdad de altura
- * que usan el mallado, el posado de scatter/POIs, la sim del server y el `y` derivado del cliente. La
- * composición es smoothstep (C1) → `normalAt` sigue continua (sin costura de iluminación).
+ * Altura ACABADA del suelo: base modulada por bioma + la talla de los RÍOS por drenaje (D124/D125). Es la
+ * fuente ÚNICA de verdad de altura que usan el mallado, el posado de scatter/POIs, la sim del server y el
+ * `y` derivado del cliente. Composición smoothstep/smin (C1) → `normalAt` sigue continua.
+ * (D145: los lagos —test y procedurales— se ELIMINARON por decisión de Carlos; solo ríos.)
  */
 export function surfaceHeightAt(seed: number, x: number, z: number): number {
-  // Agua compuesta: primero las cuencas de LAGO (D116), luego la talla de los RÍOS por drenaje (D124, P4b).
-  return composeRiver(seed, x, z, composeLakeTest(seed, x, z, heightAt(seed, x, z)));
+  return composeRiver(seed, x, z, heightAt(seed, x, z));
 }
 
 /** Normal del terreno en (x, z) por gradiente analítico (dif. finitas). Escribe en `out` si se pasa. */

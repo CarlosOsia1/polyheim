@@ -23,20 +23,26 @@ export const MAX_CATCHUP_TICKS = 5; // límite de catch-up del acumulador
 /** Frecuencia de envío de estado (puede bajar bajo presión). */
 export const SEND_HZ = 20;
 
-/** Movimiento a pie (debe coincidir con el cliente). */
-export const MOVE_SPEED = 4.4; // m/s
-/** Aceleración hacia la velocidad objetivo (peso: 0→max en ~0.24 s; giro de 180° en ~0.5 s). */
-export const MOVE_ACCEL = 18; // m/s²
+/**
+ * Movimiento a pie (debe coincidir con el cliente). D146 (S10): 4.4 → 5.2 m/s. La base WASD es el
+ * «run» del juego (como el run de 7 m/s de WoW o el de Valheim), no el «walk» de Minecraft (4.3):
+ * a 4.4 el juego se sentía lento. 5.2 queda entre el walk de Valheim (5) y el default de Unreal (6).
+ */
+export const MOVE_SPEED = 5.2; // m/s
+/** Aceleración hacia la velocidad objetivo (peso: 0→max en ~0.25 s; escala con MOVE_SPEED, D146). */
+export const MOVE_ACCEL = 21; // m/s²
 /** Frenado al soltar el input (más fuerte que acelerar: peso perceptible sin sensación de hielo). */
-export const MOVE_BRAKE = 24; // m/s²
+export const MOVE_BRAKE = 28; // m/s²
 /** Bajo esta rapidez sin input, la velocidad se fija a 0 (corta drift subnormal; deja dormir la entidad). */
 export const MOVE_STOP_EPS = 0.02; // m/s
 /**
  * Sprint (estilo Minecraft): manteniendo Shift y avanzando, la velocidad objetivo se multiplica por
  * esto. Para TODOS los jugadores, sin cooldown/cansancio/recarga. Server-authoritative: el bit de
  * sprint viaja en el INPUT y el server aplica el MISMO multiplicador (no es un privilegio del cliente).
+ * D146 (S10): 1.6 → 1.5 con la base en 5.2 ⇒ sprint 7.8 m/s — dentro del rango run de la industria
+ * (WoW 7, Valheim 7→8.75) sin llegar a velocidad de atleta olímpico con un sprint sin stamina.
  */
-export const SPRINT_MULTIPLIER = 1.6;
+export const SPRINT_MULTIPLIER = 1.5;
 /**
  * Radio del claro-origen (Fase 0). Ya NO es un límite de movimiento (el mundo es infinito desde
  * F4 S4.1): solo lo usa `safeSpawn`/`isSpawnClear` para elegir puntos de aparición DENTRO del claro.
@@ -61,7 +67,7 @@ export const GRAVITY_UP = 25; // m/s² durante el ASCENSO (vy>0). ~2,5× g terre
 export const GRAVITY_DOWN = 45; // m/s² durante la CAÍDA (vy≤0). Asimetría 1,8× = «peso» (Pittman GDC2016): aterrizaje decisivo.
 export const JUMP_SPEED = 7.5; // m/s de impulso al despegar. √(2·25·1,125)=7,5 → pico analítico ~1,125 m, apex ~0,30 s. SET, no suma.
 export const TERMINAL_VELOCITY = 20; // m/s tope de caída. Clamp DURO (determinista, dt-independiente — a diferencia del drag por-tick de Minecraft).
-export const AIR_CONTROL_ACCEL = 7.2; // m/s² (=0,4·MOVE_ACCEL). Timón PARCIAL en el aire: reorienta un poco, jamás gana velocidad (tope = carrera). Mata el strafe-jump.
+export const AIR_CONTROL_ACCEL = 8.4; // m/s² (=0,4·MOVE_ACCEL). Timón PARCIAL en el aire: reorienta un poco, jamás gana velocidad (tope = carrera). Mata el strafe-jump.
 export const GROUND_EPS = 0.02; // m. Banda «en el suelo» |y−groundY|. groundY es bit-idéntico en ambos lados → esto es feel, no margen fp.
 export const LEDGE_DROP = 0.35; // m. Caes al vacío solo si el terreno baja MÁS que esto en un paso: evita el parpadeo airborne al caminar cuesta abajo.
 export const COYOTE_S = 0.08; // s (~5f). Gracia para saltar tras dejar el borde (game-feel; vive en la sim → se reconcilia gratis).
@@ -76,7 +82,7 @@ export const JUMP_BUFFER_S = 0.12; // s (~7f). Salto pulsado justo antes de toca
  *    cable (como `grounded`): sin ella, en la línea de flotación el modo parpadearía tick a tick. Suelo/aire
  *    siguen DERIVÁNDOSE cada tick (no llevan histéresis) — el único eje nuevo que se almacena es `swimming`.
  */
-export const SWIM_SPEED = 2.5; // m/s (D46 🟡). Nadar es LENTO: ~57 % de caminar (4.4) — cruzar cuesta, no es atajo.
+export const SWIM_SPEED = 2.5; // m/s (D46 🟡). Nadar es LENTO: ~48 % de la base (5.2, D146) — cruzar cuesta, no es atajo.
 export const SWIM_ACCEL = 6; // m/s² hacia la velocidad objetivo. Bajo (vs 18 en suelo) = arranque «con agua», sin patinar.
 export const SWIM_BRAKE = 3; // m/s² al soltar el input: NO frena en seco, se desliza (el arrastre del agua, «WATER_DRAG»).
 /**

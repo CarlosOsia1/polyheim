@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MOVE_SPEED } from '@polyheim/shared';
 
 /**
  * Animación PROCEDURAL del avatar (Ola 2 M3) — sin rig ni assets: el peso de la locomoción (M1)
@@ -104,7 +105,7 @@ export function stepAvatarMotion(
   st.prevSpeed = speed;
   st.accelSmooth += (rawAccel - st.accelSmooth) * k;
 
-  const speedNorm = Math.min(1, st.speedSmooth / 4.4); // 0..1 sobre MOVE_SPEED
+  const speedNorm = Math.min(1, st.speedSmooth / MOVE_SPEED); // 0..1 sobre la velocidad base
 
   // --- giro del cuerpo con damping (adiós snap): persigue el heading por el arco corto ---
   if (targetHeading !== null) {

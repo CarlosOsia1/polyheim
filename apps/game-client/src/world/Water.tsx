@@ -10,12 +10,9 @@ import {
   heightAt,
   hashNode,
   hashToUnit,
-  LAKES,
-  SHORE_AMP,
   RIVER_WATER_MARGIN,
   RIVER_CONTAIN_SLACK,
   riverNet,
-  type LakeDesc,
   type RiverNet,
 } from '@polyheim/terrain';
 import { SEASON_STRENGTH } from '@polyheim/atmosphere';
@@ -28,22 +25,18 @@ import { detailFade } from './lod';
 import { getSettings, subscribeSettings, type ReflectionQuality } from '../settings/settingsStore';
 
 /**
- * Water (S5 — REBUILD #2, clon del low-poly water de Unity) — la SUPERFICIE del agua. Renderiza UN cuerpo por
- * cada lago de `LAKES` (@polyheim/terrain). Cada uno es una malla REJILLA REGULAR (los «triángulos» del look
- * low-poly son los del grid; las olas Gerstner del material las inclinan y con `flatShading` cada faceta capta
- * la luz). La malla es SOLO geometría plana: el COLOR, la ORILLA y la ESPUMA se derivan del DEPTH-BUFFER dentro
- * de `waterMaterial.ts` (no de atributos por-vértice). El color respira BIOMA (`waterBaseAt`, distinto por lago)
- * + ESTACIÓN (superficie 'water', vía `composeSeasonTint` — patrón D117). Coord ABSOLUTA (D112). La generación
- * (nivel/cuenca) vive en `@polyheim/terrain` (`water.ts`, puro/determinista).
+ * Water (S5 REBUILD #2 · D145: SOLO RÍOS por decisión de Carlos — los lagos se eliminaron) — la SUPERFICIE
+ * del agua de los RÍOS por drenaje, con el cierre redondo de extremos (D144). La malla es SOLO geometría
+ * plana: el COLOR, la ORILLA y la ESPUMA se derivan del DEPTH-BUFFER dentro de `waterMaterial.ts`. El color
+ * respira BIOMA (`waterBaseAt` por vértice) + ESTACIÓN (superficie 'water' — patrón D117). Coord ABSOLUTA
+ * (D112). La generación (red/valles/lámina) vive en `@polyheim/terrain` (puro/determinista).
  */
 
 /** REFLEJOS PLANARES (D143): los gobierna el MENÚ (`settings.waterReflections` + `reflectionQuality`) — ON por
- *  defecto INCLUIDO el río (decisión de Carlos: «la del reflejo de los ríos dejémosla encendida por defecto»;
- *  su costo por frame quedó domado por el gate de 50 m D138 + el LOD D137/D140). Estas tablas mapean la calidad
- *  a la escala del render target: lagos nítidos de cerca; el RÍO más bajo (se mira a distancia/rasante con olas
- *  — la nitidez no se aprecia y su reflector era el más caro, D134). `waterReflections=false` → reflectRes 0 =
- *  sin reflector (el término degrada al color de bajío, mate). */
-const LAKE_REFLECT_RES: Record<ReflectionQuality, number> = { baja: 0.4, media: 0.75, alta: 1 };
+ *  defecto (decisión de Carlos; su costo por frame quedó domado por el gate de 50 m D138 + el LOD D137/D140).
+ *  La tabla mapea la calidad a la escala del render target del RÍO (se mira a distancia/rasante con olas — la
+ *  nitidez no se aprecia y su reflector era el más caro, D134). `waterReflections=false` → reflectRes 0 = sin
+ *  reflector (el término degrada al color de bajío, mate). */
 const RIVER_REFLECT_RES: Record<ReflectionQuality, number> = { baja: 0.25, media: 0.35, alta: 0.5 };
 
 /** ⭐ LOD DEL AGUA POR DISTANCIA (D137, umbral COMPARTIDO con los árboles: `lod.ts` — y VIVO desde el menú,
@@ -56,255 +49,6 @@ const RIVER_REFLECT_RES: Record<ReflectionQuality, number> = { baja: 0.25, media
 const lodNearIn = (): number => detailFade.end - 5;
 const lodNearOut = (): number => detailFade.end + 10;
 
-/** Celda FINA de la rejilla del lago: ~5 vértices por longitud de ola corta → las olas se resuelven (∼4k tris,
- *  1 draw call). */
-const LAKE_CELL_NEAR = 1.3;
-/** Celda GRUESA del lago LEJANO (D137): más allá del umbral de detalle las olas son 0 (material) → la lámina es
- *  PLANA y la malla fina no aporta nada; ~100 tris en vez de miles. La orilla la sigue tallando el depth-buffer
- *  por-fragmento (no depende de la densidad de la malla). */
-const LAKE_CELL_FAR = 12;
-
-/** Rejilla REGULAR (solo position + index) sobre el disco del lago (radio `rWater`), con margen para la orilla
- *  orgánica. `flatShading` deriva la normal por cara en el shader → look faceteado con las olas. `cell` = paso de
- *  la rejilla en m (fino cerca / grueso lejos, D137). */
-function buildLakeGrid(rWater: number, seed: number, cx: number, cz: number, cell: number): THREE.BufferGeometry {
-  const R = rWater + SHORE_AMP + 4; // cubre la orilla orgánica (rWater ± warp) con margen
-  const cols = Math.ceil((2 * R) / cell);
-  const verts = cols + 1;
-  const position = new Float32Array(verts * verts * 3);
-  // ⭐ Color de agua del BIOMA por vértice (LINEAR, MEZCLADO por posición → degradado natural, sin cortes; ríos
-  // que cruzan biomas, P4). Estático (el bioma no cambia); la ESTACIÓN la aplica el shader por-fragmento. Coord
-  // de MUNDO del vértice = centro del lago + posición local (la malla se posa en `lake.cx/cz`).
-  const aWaterBase = new Float32Array(verts * verts * 3);
-  for (let j = 0; j < verts; j++) {
-    for (let i = 0; i < verts; i++) {
-      const vi = j * verts + i;
-      const lx = -R + i * cell;
-      const lz = -R + j * cell;
-      position[vi * 3] = lx;
-      position[vi * 3 + 1] = 0;
-      position[vi * 3 + 2] = lz;
-      waterBaseLinearAt(seed, cx + lx, cz + lz, aWaterBase, vi * 3);
-    }
-  }
-  const idx: number[] = [];
-  for (let j = 0; j < cols; j++) {
-    for (let i = 0; i < cols; i++) {
-      const a = j * verts + i;
-      const b = j * verts + i + 1;
-      const c = (j + 1) * verts + i;
-      const d = (j + 1) * verts + i + 1;
-      idx.push(a, c, b, b, c, d);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
-  geo.setAttribute('aWaterBase', new THREE.BufferAttribute(aWaterBase, 3)); // color de bioma por vértice (LINEAR)
-  geo.setIndex(idx);
-  return geo;
-}
-
-/**
- * Rocas cosméticas DENTRO de un lago (S5 — showcase de la referencia low-poly): asoman sobre el agua y el
- * material (depth-buffer) las ENVUELVE CON ESPUMA automáticamente — la firma del asset. DETERMINISTAS
- * (posiciones fijas, sin RNG), SOLO-cliente y SIN colisión (decoración; si el nado D46 las necesita como
- * obstáculo, se promueven a la capa compartida). Pase OPACO (renderOrder 0) antes que el agua (renderOrder 1).
- * REUSAN la especie `roca` del mundo y RESPIRAN la estación como las rocas del mundo (superficie 'ground', D117).
- */
-const LAKE_ROCK_SPOTS: readonly [number, number][] = [
-  [-13, 5],
-  [15, 7],
-  [6, -15],
-  [-7, -13],
-  [17, -3],
-  [-16, -7],
-  [3, 12],
-  [11, 11],
-];
-
-function LakeRocks({ lake, seed }: { lake: LakeDesc; seed: number }) {
-  const rockBase = useRef(new THREE.Color(SPECIES.find((s) => s.id === 'roca')!.base)).current;
-
-  const mesh = useMemo(() => {
-    const roca = SPECIES.find((s) => s.id === 'roca')!; // canto rodado facetado del mundo (base en y=0)
-    const geo = roca.geometry();
-    const mat = new THREE.MeshStandardMaterial({ color: roca.base, flatShading: true, roughness: 0.92, metalness: 0 });
-    // Solo los spots con agua. La roca se ANCLA DESDE LA SUPERFICIE (no desde el lecho): su cima queda SIEMPRE
-    // a `level + poke` sin importar la profundidad; el resto lo esconden el agua (depth-buffer) y el terreno.
-    // Antes se anclaba al lecho + clamp de escala 3.4 → en spots hondos la roca se HUNDÍA y perdía el anillo de
-    // espuma (bug). TOP = cima de la geometría `roca` (dodeca 0.5·0.7 + translate 0.34) por unidad de escala.
-    const TOP = 0.68;
-    const live = LAKE_ROCK_SPOTS.map(([lx, lz]) => {
-      const wx = lake.cx + lx;
-      const wz = lake.cz + lz;
-      const w = waterLevelAt(seed, wx, wz);
-      if (!w) return null;
-      const poke = 0.5; // m que la CIMA asoma sobre la lámina (constante)
-      const scale = Math.min(2.2, Math.max(1.3, (w.depth + poke) / TOP)); // tamaño creíble; la cima no depende de él
-      const py = w.level + poke - TOP * scale; // ancla desde la superficie → cima en level+poke, base oculta
-      return { wx, wz, py, scale, rotY: (lx * 0.7 + lz * 1.3) % Math.PI };
-    }).filter((s): s is NonNullable<typeof s> => s !== null);
-    const im = new THREE.InstancedMesh(geo, mat, live.length);
-    im.castShadow = true;
-    im.receiveShadow = true;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const p = new THREE.Vector3();
-    const s = new THREE.Vector3();
-    live.forEach((r, i) => {
-      e.set(0, r.rotY, 0);
-      q.setFromEuler(e);
-      p.set(r.wx, r.py, r.wz); // anclada desde la superficie (coord ABSOLUTA, D112)
-      s.setScalar(r.scale);
-      im.setMatrixAt(i, m.compose(p, q, s));
-    });
-    im.instanceMatrix.needsUpdate = true;
-    return im;
-  }, [seed, lake, rockBase]);
-
-  // Respiran la ESTACIÓN igual que todo lo natural (D117): tinte 'ground' sobre el color base de la roca. Se
-  // tiñe `mesh.material` (el material RENDERIZADO, consistente bajo StrictMode) — no un ref seteado en useMemo.
-  useFrame((state) => {
-    tintBySeason(mesh.material as THREE.MeshStandardMaterial, rockBase, 'ground');
-    // D137: rocas OCULTAS con el lago lejano (+margen anti-pop): a esa distancia son sub-píxel, y ocultas
-    // tampoco entran al pase de sombras ni al render del reflejo de otros cuerpos.
-    const cam = state.camera.position;
-    mesh.visible = Math.hypot(cam.x - lake.cx, cam.z - lake.cz) - lake.rWater < detailFade.end + 15;
-  });
-
-  useEffect(
-    () => () => {
-      mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
-      mesh.dispose();
-    },
-    [mesh],
-  );
-
-  return <primitive object={mesh} />;
-}
-
-/** Un cuerpo de agua (superficie + rocas) para un lago. */
-function WaterBody({ lake }: { lake: LakeDesc }) {
-  const worldSeed = useWorldSeed(); // REACTIVO: re-hornea al llegar el WELCOME con la semilla real (D-worldSeed)
-  const cfg = useSyncExternalStore(subscribeSettings, getSettings);
-  // D142/D143: SOLO los ajustes que cambian el MATERIAL re-hornean (deps primitivas) — mover otros sliders
-  // (detalle, sombras, resolución…) NO debe recompilar el agua (el detalle va por uniforms de lod.ts).
-  const { waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality } = cfg;
-  // Reusables (sin alloc/frame).
-  const sunDirVec = useRef(new THREE.Vector3()).current;
-  const sunColVec = useRef(new THREE.Color()).current;
-  const moonDirVec = useRef(new THREE.Vector3()).current;
-  const moonColVec = useRef(new THREE.Color()).current;
-  const seasonTintVec = useRef(new THREE.Color()).current; // tinte 'water' de la estación (LINEAR) por frame
-
-  // `mesh`, `tick` y `setSeason` salen del MISMO `useMemo` → SIEMPRE consistentes: el material renderizado ES el
-  // que se actualiza. (Antes se seteaban refs como efecto dentro del useMemo; bajo StrictMode el useMemo se invoca
-  // 2× y las closures podían apuntar a un material que NO se renderiza → agua congelada / color pegado.)
-  const body = useMemo(() => {
-    const seed = worldSeed;
-    const center = waterLevelAt(seed, lake.cx, lake.cz);
-    const level = center ? center.level : 0;
-    // Malla con color de agua del BIOMA POR VÉRTICE (mezclado por posición → degradado natural, sin cortes). El
-    // color nace correcto desde el frame 1 (el atributo es estático); la estación la aplica el shader.
-    // ⭐ D137: DOS densidades — fina (olas resueltas) para el lago CERCA, gruesa para el lago LEJOS (allá las
-    // olas son 0 → plana; misma cobertura y mismo material). El useFrame swapea `mesh.geometry` con histéresis.
-    const geoNear = buildLakeGrid(lake.rWater, seed, lake.cx, lake.cz, LAKE_CELL_NEAR);
-    const geoFar = buildLakeGrid(lake.rWater, seed, lake.cx, lake.cz, LAKE_CELL_FAR);
-    const { material, tick, setSeason, reflector, setReflectorActive } = createWaterMaterial(
-      lake.rWater,
-      lake.rRim,
-      waterReflections ? LAKE_REFLECT_RES[reflectionQuality] : 0, // menú (D143): 0 = sin reflector
-      { waves: waterWaves, foam: waterFoam, refraction: waterRefraction }, // menú de gráficos (D142)
-    );
-    // ⭐ MATERIAL BARATO LEJANO (D140): para la rejilla GRUESA (>165 m). D137 ya funde olas/espuma/reflejo/
-    // destellos a 0 allá — pero cada píxel lejano seguía PAGANDO todo el cálculo para multiplicarlo por 0 (el
-    // acantilado de ocupación que midió el bisector D139: quitar refracción O espuma devolvía 60 fps). Aquí esos
-    // términos NO SE COMPILAN: cero copia/lectura del framebuffer y cero ruidos por píxel en el agua lejana.
-    // Conserva depthRead (la orilla la sigue tallando el depth) y el color bioma+estación+hora. Sin reflector.
-    const far = createWaterMaterial(lake.rWater, lake.rRim, 0, { waves: false, foam: false, glints: false });
-    const mesh = new THREE.Mesh(geoNear, material);
-    mesh.position.set(lake.cx, level, lake.cz);
-    mesh.renderOrder = 1; // transparente: tras el terreno opaco
-    mesh.userData.isWaterSurface = true; // ⭐ TODA superficie de agua se OCULTA del reflejo planar (evita el feedback
-    //   del framebuffer que trababa al ver 2 lagos). El reflector solo excluye su propio mesh; esto excluye los demás.
-    // ⭐ REFLEXIÓN PLANAR: el `.target` del reflector define el PLANO ESPEJO (su +Z local = normal). La malla está
-    // en XZ sin rotar (normal +Y); rotar el target −90° en X pone su +Z → +Y mundo. Como HIJO del mesh, hereda la
-    // posición al nivel del lago → plano espejo en y=level. Patrón oficial `plane.add(reflector.target)`.
-    if (reflector !== null) {
-      reflector.target.rotation.x = -Math.PI / 2;
-      mesh.add(reflector.target);
-    }
-    // Radio EXTERIOR de la malla (rejilla con margen de orilla) → distancia cámara→borde para el LOD (D137).
-    const edgeR = lake.rWater + SHORE_AMP + 4;
-    return {
-      mesh,
-      geoNear,
-      geoFar,
-      matNear: material,
-      matFar: far.material,
-      tick,
-      setSeason,
-      tickFar: far.tick,
-      setSeasonFar: far.setSeason,
-      reflector,
-      setReflectorActive,
-      edgeR,
-    };
-  }, [worldSeed, lake, waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality]);
-
-  useFrame((state) => {
-    // La ANIMACIÓN (olas/espuma) la mueve el nodo `time` del renderer DENTRO del material — no depende de este
-    // useFrame. Aquí se refresca el SOL REAL de la atmósfera (el MISMO que ilumina el mundo) → el agua respira la
-    // HORA como el terreno (color/intensidad del sol + elevación de la luna), en vez de un día/noche binario.
-    const p = atmo.current;
-    sunDirVec.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]);
-    sunColVec.setRGB(p.sunColor[0], p.sunColor[1], p.sunColor[2], THREE.SRGBColorSpace);
-    // La LUNA real: su elevación varía el brillo nocturno con la hora, y su dirección+color dan su REFLEJO en el lago.
-    moonDirVec.set(p.moonDir[0], p.moonDir[1], p.moonDir[2]);
-    moonColVec.setRGB(p.moonColor[0], p.moonColor[1], p.moonColor[2], THREE.SRGBColorSpace);
-    body.tick(sunDirVec, p.sunIntensity, sunColVec, moonDirVec, moonColVec, p.moonIntensity);
-    body.tickFar(sunDirVec, p.sunIntensity, sunColVec, moonDirVec, moonColVec, p.moonIntensity); // D140: el barato también respira la hora
-    // Estación 'water' → el shader la mezcla por-fragmento sobre el color de bioma por-vértice (D117). LINEAR:
-    // `setRGB(SRGB)` deja el color en el espacio de trabajo lineal (igual que `composeSeasonTint`), que es lo que
-    // consume el nodo. La MEZCLA por bioma la trae el atributo; la estación solo la desplaza globalmente.
-    const t = currentSeasonTints().water;
-    seasonTintVec.setRGB(t[0], t[1], t[2], THREE.SRGBColorSpace);
-    body.setSeason(seasonTintVec, SEASON_STRENGTH.water);
-    body.setSeasonFar(seasonTintVec, SEASON_STRENGTH.water); // D140: y la estación (D117)
-    // ⭐ LOD DEL LAGO (D137): distancia cámara→BORDE de la malla. (a) Reflector: lago entero más allá del alcance
-    // del reflejo (50 m, D138 — banda propia, más corta que el detalle) → su reflejo pesa 0 en el shader → NO
-    // re-renderiza la escena (el costo dominante, D134).
-    // (b) Malla: fina cerca / gruesa lejos, con histéresis (swap invisible: allá la lámina es plana).
-    const cam = state.camera.position;
-    const dEdge = Math.hypot(cam.x - lake.cx, cam.z - lake.cz) - body.edgeR;
-    body.setReflectorActive(dEdge < WATER_REFLECT_MAX_DIST);
-    if (body.mesh.geometry === body.geoNear ? dEdge > lodNearOut() : dEdge < lodNearIn()) {
-      const toFar = body.mesh.geometry === body.geoNear;
-      body.mesh.geometry = toFar ? body.geoFar : body.geoNear;
-      body.mesh.material = toFar ? body.matFar : body.matNear; // D140: la malla gruesa lleva el material BARATO
-    }
-  });
-
-  useEffect(
-    () => () => {
-      body.geoNear.dispose();
-      body.geoFar.dispose();
-      body.matNear.dispose();
-      body.matFar.dispose(); // D140: el material barato lejano también
-      body.reflector?.dispose(); // libera los render targets del reflector (null = reflejo apagado, D131)
-    },
-    [body],
-  );
-
-  return (
-    <>
-      <primitive object={body.mesh} />
-      <LakeRocks lake={lake} seed={worldSeed} />
-    </>
-  );
-}
 
 /**
  * Malla de CORREDOR del agua de ríos (Fase D del rework D125 · TILES D135): barre una cinta a lo largo de cada
@@ -857,15 +601,11 @@ function RiverRocks() {
 }
 
 export default function Water() {
-  // Cuerpos de agua del piso: los 2 lagos hand-placed (D117) + los RÍOS por drenaje. El agua de río es el PASO
-  // FINAL del pipeline de generación (D126): líneas (riverNet) → valles tallados (surfaceHeightAt) → lámina sobre
-  // esos valles. SIEMPRE activa — el «modo río» dejó de existir (pedido de Carlos): no hay tecla ni flag.
-  // (El bisector D139 se RETIRÓ en D142: las opciones del agua viven en el MENÚ Escape → settingsStore.)
+  // Agua del piso = SOLO RÍOS por drenaje (D145, decisión de Carlos: «quitemos todos los lagos, quedémonos
+  // con los ríos y el cierre redondo D144»). Pipeline (D126): drenaje → líneas → valles tallados
+  // (surfaceHeightAt) → lámina encima. SIEMPRE activa; las opciones viven en el menú Escape (D142).
   return (
     <>
-      {LAKES.map((lake, i) => (
-        <WaterBody key={i} lake={lake} />
-      ))}
       <RiverWater />
       <RiverRocks />
     </>

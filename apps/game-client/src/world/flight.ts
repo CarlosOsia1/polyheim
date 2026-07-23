@@ -18,7 +18,7 @@ export type FlyState = { x: number; y: number; z: number; vx: number; vy: number
 /** Intención de vuelo: f/r como a pie (relativo al yaw de cámara); `up` = +1 subir, −1 bajar, 0 flotar. */
 export type FlyInput = { f: number; r: number; yaw: number; up: number };
 
-/** Rapidez horizontal de vuelo (m/s): "más movimiento" que a pie (MOVE_SPEED 4.4, sprint 7.04). */
+/** Rapidez horizontal de vuelo (m/s): "más movimiento" que a pie (MOVE_SPEED 5.2, sprint 7.8 — D146). */
 export const FLY_SPEED = 12;
 /** Rapidez vertical de ascenso/descenso (m/s). */
 export const FLY_VERTICAL_SPEED = 8;
