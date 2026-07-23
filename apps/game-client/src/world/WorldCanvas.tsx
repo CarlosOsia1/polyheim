@@ -1,8 +1,9 @@
 'use client';
 
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { KeyboardControls, type KeyboardControlsEntry } from '@react-three/drei';
-import { useMemo, useEffect } from 'react';
+import { useMemo, useEffect, useSyncExternalStore } from 'react';
+import { getSettings, subscribeSettings } from '../settings/settingsStore';
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { Scene } from './Scene';
@@ -29,6 +30,18 @@ function WorldNet() {
     net.connect();
     return () => net.disconnect();
   }, []);
+  return null;
+}
+
+/** ESCALA DE RESOLUCIÓN (D143, menú de gráficos): dpr efectivo = dpr nativo (clamp 2, como el `dpr={[1,2]}`
+ *  del Canvas) × `settings.renderScale` (0.5–1). La palanca de fps más grande que existe; se aplica EN VIVO
+ *  al mover el slider (redimensiona el drawing buffer — R3F propaga a renderer y post). */
+function RenderScaleApplier() {
+  const setDpr = useThree((s) => s.setDpr);
+  const cfg = useSyncExternalStore(subscribeSettings, getSettings);
+  useEffect(() => {
+    setDpr(Math.min(window.devicePixelRatio || 1, 2) * cfg.renderScale);
+  }, [cfg.renderScale, setDpr]);
   return null;
 }
 
@@ -78,6 +91,7 @@ export default function WorldCanvas() {
           scene.background = new THREE.Color('#14120f');
         }}
       >
+        <RenderScaleApplier />
         <Atmosphere />
         <SkyDome />
         <SunMoon />

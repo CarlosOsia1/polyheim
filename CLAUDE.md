@@ -68,6 +68,11 @@ nos ahorrábamos días.** Por eso, de aquí en adelante, es VINCULANTE:
 3. **Los ajustes del jugador son LOCALES a su PC** (`settingsStore` → localStorage), JAMÁS del server:
    son preferencias personales por máquina (decisión de Carlos). El server nunca guarda ni valida
    configs de gráficos.
+4. **Un ajuste de gráficos JAMÁS cambia la EXISTENCIA de cosas del mundo — solo su detalle/calidad
+   visual** (veto de Carlos, D143: «esto es un MMO online, todos deben ver lo mismo»). Prohibido
+   ofrecer densidad de vegetación, quitar rocas/props, etc.: los árboles tienen COLISIÓN y todo lo
+   que existe debe existir para todos. Ajustable: fades, resolución, sombras, calidad de agua.
+   No ajustable: qué hay en el mundo.
 
 ## 🌿 REGLA DE ELEMENTOS NATURALES: bioma + estación DESDE LA PRIMERA LÍNEA (D117, reforzada S5)
 

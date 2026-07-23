@@ -25,7 +25,7 @@ import { atmo } from './atmosphereRuntime';
 import { createWaterMaterial, WATER_REFLECT_MAX_DIST } from './waterMaterial';
 import { SPECIES } from './chunks/scatterSpecies';
 import { detailFade } from './lod';
-import { getSettings, subscribeSettings } from '../settings/settingsStore';
+import { getSettings, subscribeSettings, type ReflectionQuality } from '../settings/settingsStore';
 
 /**
  * Water (S5 — REBUILD #2, clon del low-poly water de Unity) — la SUPERFICIE del agua. Renderiza UN cuerpo por
@@ -37,15 +37,14 @@ import { getSettings, subscribeSettings } from '../settings/settingsStore';
  * (nivel/cuenca) vive en `@polyheim/terrain` (`water.ts`, puro/determinista).
  */
 
-/** Reflejo planar del agua. `false` = apagado global (el término de reflejo degrada al color de bajío, mate).
- *  Historia: el experimento D131 («apagar reflejos no mejoró») se midió en una sesión CONTAMINADA por fantasmas
- *  de HMR — dato inválido; en sesión limpia (D134) el agua medía −20 fps y +45 draw calls SIEMPRE. */
-const WATER_REFLECTIONS = true;
-/** D136 (decisión de Carlos: «volvamos a ponerle TODO al agua — eso no es lo que me baja los fps»): el
- *  reflector del RÍO VUELVE (0.35×). Las mediciones D134/D135 mostraron que ni el reflector (~8 fps) ni los
- *  vértices eran el costo dominante restante; el agua full se queda y el ajuste de alcance vive en
- *  RIVER_VIEW_DIST. `false` = apagarlo (palanca conocida, recupera ~8 fps y ~30 draw calls). */
-const RIVER_REFLECTION = false; // D138-b: A/B de Carlos (20 fps y 102 draws PEGADO al río) — ver si el espejo del río es el costo
+/** REFLEJOS PLANARES (D143): los gobierna el MENÚ (`settings.waterReflections` + `reflectionQuality`) — ON por
+ *  defecto INCLUIDO el río (decisión de Carlos: «la del reflejo de los ríos dejémosla encendida por defecto»;
+ *  su costo por frame quedó domado por el gate de 50 m D138 + el LOD D137/D140). Estas tablas mapean la calidad
+ *  a la escala del render target: lagos nítidos de cerca; el RÍO más bajo (se mira a distancia/rasante con olas
+ *  — la nitidez no se aprecia y su reflector era el más caro, D134). `waterReflections=false` → reflectRes 0 =
+ *  sin reflector (el término degrada al color de bajío, mate). */
+const LAKE_REFLECT_RES: Record<ReflectionQuality, number> = { baja: 0.4, media: 0.75, alta: 1 };
+const RIVER_REFLECT_RES: Record<ReflectionQuality, number> = { baja: 0.25, media: 0.35, alta: 0.5 };
 
 /** ⭐ LOD DEL AGUA POR DISTANCIA (D137, umbral COMPARTIDO con los árboles: `lod.ts` — y VIVO desde el menú,
  *  D142). El material ya congela olas/reflejo/espuma/destellos en esa banda (waterMaterial.ts); aquí va la
@@ -189,7 +188,10 @@ function LakeRocks({ lake, seed }: { lake: LakeDesc; seed: number }) {
 /** Un cuerpo de agua (superficie + rocas) para un lago. */
 function WaterBody({ lake }: { lake: LakeDesc }) {
   const worldSeed = useWorldSeed(); // REACTIVO: re-hornea al llegar el WELCOME con la semilla real (D-worldSeed)
-  const cfg = useSyncExternalStore(subscribeSettings, getSettings); // D142: re-hornea al cambiar ajustes del agua
+  const cfg = useSyncExternalStore(subscribeSettings, getSettings);
+  // D142/D143: SOLO los ajustes que cambian el MATERIAL re-hornean (deps primitivas) — mover otros sliders
+  // (detalle, sombras, resolución…) NO debe recompilar el agua (el detalle va por uniforms de lod.ts).
+  const { waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality } = cfg;
   // Reusables (sin alloc/frame).
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
@@ -213,8 +215,8 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
     const { material, tick, setSeason, reflector, setReflectorActive } = createWaterMaterial(
       lake.rWater,
       lake.rRim,
-      WATER_REFLECTIONS ? undefined : 0, // D131: 0 = sin reflector (experimento fps)
-      { waves: cfg.waterWaves, foam: cfg.waterFoam, refraction: cfg.waterRefraction }, // menú de gráficos (D142)
+      waterReflections ? LAKE_REFLECT_RES[reflectionQuality] : 0, // menú (D143): 0 = sin reflector
+      { waves: waterWaves, foam: waterFoam, refraction: waterRefraction }, // menú de gráficos (D142)
     );
     // ⭐ MATERIAL BARATO LEJANO (D140): para la rejilla GRUESA (>165 m). D137 ya funde olas/espuma/reflejo/
     // destellos a 0 allá — pero cada píxel lejano seguía PAGANDO todo el cálculo para multiplicarlo por 0 (el
@@ -250,7 +252,7 @@ function WaterBody({ lake }: { lake: LakeDesc }) {
       setReflectorActive,
       edgeR,
     };
-  }, [worldSeed, lake, cfg]);
+  }, [worldSeed, lake, waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality]);
 
   useFrame((state) => {
     // La ANIMACIÓN (olas/espuma) la mueve el nodo `time` del renderer DENTRO del material — no depende de este
@@ -332,9 +334,8 @@ const RIVER_TILE = 192;
  *  (orilla–eje–orilla) → «prácticamente un solo quad» de ancho. Más allá del umbral de detalle las olas son 0
  *  (material) → la cinta es plana y la densidad fina no aporta nada. */
 const RIVER_LOD_ROW_STRIDE = 4;
-/** Alcance de render del agua de ríos (m, D135). 520→320 (D136, pedido de Carlos «a ver si la bajamos»): menos
- *  tiles visibles = menos costo; el pop-in a 320 m queda a juicio de sus ojos (la niebla ayuda según el clima). */
-const RIVER_VIEW_DIST = 320;
+// Alcance de render del agua de ríos (m): AJUSTE DEL MENÚ desde D143 (`settings.riverWaterDistance`, default
+// 320 = D136). Se lee EN VIVO en el culling por frame — moverlo no reconstruye nada (los tiles ya existen).
 /** Acumulador de geometría de UNA resolución durante el build. */
 type GeoAcc = { position: number[]; aWaterBase: number[]; index: number[]; vb: number };
 /** Un tile acumula DOS resoluciones (D137): FINA (cerca) y GRUESA (lejos). Toda emisión escribe ambas. */
@@ -608,7 +609,10 @@ function medianRiverLevel(net: RiverNet): number {
  */
 function RiverWater() {
   const worldSeed = useWorldSeed();
-  const cfg = useSyncExternalStore(subscribeSettings, getSettings); // D142: re-hornea al cambiar ajustes del agua
+  const cfg = useSyncExternalStore(subscribeSettings, getSettings);
+  // D142/D143: SOLO los ajustes que cambian el MATERIAL re-hornean (deps primitivas). El alcance del agua
+  // (`riverWaterDistance`) se lee EN VIVO en el culling — cambiarlo no reconstruye nada.
+  const { waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality } = cfg;
   const sunDirVec = useRef(new THREE.Vector3()).current;
   const sunColVec = useRef(new THREE.Color()).current;
   const moonDirVec = useRef(new THREE.Vector3()).current;
@@ -621,13 +625,13 @@ function RiverWater() {
     const baseY = medianRiverLevel(net);
     // Radios enormes → `waveDamp`≈1 (olas plenas, sin orilla radial) y `radialOk`≈1 (sin recorte de disco): el
     // ÚNICO recorte es el depth-buffer (terrainEdge) → conforma la lámina al cauce tallado, como el lago.
-    // D134: reflector del río APAGADO por defecto (re-renderizaba la escena cada frame al no cullearse nunca —
-    // el grueso del costo del agua medido en sesión limpia). Re-encender = RIVER_REFLECTION true (0.35×).
+    // Reflector del RÍO: ON por defecto (D143, decisión de Carlos) — su costo quedó domado por el gate de
+    // 50 m (D138: a más de eso NO re-renderiza la escena) + el LOD D137/D140. El menú lo apaga/gradúa.
     const { material, tick, setSeason, reflector, setReflectorActive } = createWaterMaterial(
       1e5,
       1e5,
-      WATER_REFLECTIONS && RIVER_REFLECTION ? 0.35 : 0,
-      { waves: cfg.waterWaves, foam: cfg.waterFoam, refraction: cfg.waterRefraction }, // menú de gráficos (D142)
+      waterReflections ? RIVER_REFLECT_RES[reflectionQuality] : 0,
+      { waves: waterWaves, foam: waterFoam, refraction: waterRefraction }, // menú de gráficos (D142)
     );
     // ⭐ MATERIAL BARATO LEJANO (D140) para los tiles GRUESOS (>165 m) — la MAYORÍA del área de río visible.
     // Sin refracción (cero copia/lectura de framebuffer), sin espuma/worley, sin destellos, sin olas, sin
@@ -677,7 +681,7 @@ function RiverWater() {
       baseY,
       seed,
     };
-  }, [worldSeed, cfg]);
+  }, [worldSeed, waterWaves, waterFoam, waterRefraction, waterReflections, reflectionQuality]);
 
   useFrame((state) => {
     const p = atmo.current;
@@ -705,6 +709,7 @@ function RiverWater() {
     // del grupo no afecta). Además, si NINGÚN tile queda a alcance del REFLEJO (50 m, D138), el reflector del
     // río deja de re-renderizar la escena (el shader ya fundió su reflejo a 0 ahí). ~decenas de tiles → barato.
     const cam = state.camera.position;
+    const viewDist = getSettings().riverWaterDistance; // D143: alcance del agua desde el menú, en vivo
     let minEdge = Infinity;
     for (const p of body.pairs) {
       const s = p.fine.geometry.boundingSphere!;
@@ -713,7 +718,7 @@ function RiverWater() {
       const dEdge = Math.sqrt(dx * dx + dz * dz) - s.radius;
       if (dEdge < minEdge) minEdge = dEdge;
       if (p.near ? dEdge > lodNearOut() : dEdge < lodNearIn()) p.near = !p.near;
-      const within = dEdge < RIVER_VIEW_DIST;
+      const within = dEdge < viewDist;
       p.fine.visible = within && p.near;
       p.coarse.visible = within && !p.near;
     }

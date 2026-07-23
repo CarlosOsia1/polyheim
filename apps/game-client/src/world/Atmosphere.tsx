@@ -103,8 +103,10 @@ export default function Atmosphere() {
   const net = useRef(getNetClient()).current; // semilla del mundo → altura para anclar la sombra al jugador
   const sun = useRef<THREE.DirectionalLight>(null);
   const moon = useRef<THREE.DirectionalLight>(null);
-  // D142: último semiancho de sombra APLICADO al frustum (para re-proyectar solo cuando el menú lo cambia).
+  // D142/D143: último semiancho y tamaño de mapa de sombra APLICADOS (para re-proyectar/re-crear el RT solo
+  // cuando el menú los cambia).
   const shadowOrthoApplied = useRef(SHADOW_ORTHO);
+  const shadowMapApplied = useRef(SHADOW_MAP_SIZE);
   const ambient = useRef<THREE.AmbientLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
   const bg = useRef(new THREE.Color()).current;
@@ -220,9 +222,10 @@ export default function Atmosphere() {
     }
 
     if (sun.current) {
-      // ⭐ D142: distancia de sombras del MENÚ (settings.shadowDistance) aplicada EN VIVO — frustum ortográfico
-      // + téxel del snapping derivados del valor actual (solo se re-proyecta cuando cambia).
-      const ortho = getSettings().shadowDistance;
+      // ⭐ D142/D143: distancia + CALIDAD de sombras del MENÚ aplicadas EN VIVO — frustum ortográfico, tamaño
+      // del shadow map (el RT viejo se libera y el siguiente pase lo re-crea al nuevo tamaño) y téxel del
+      // snapping derivados del valor actual (solo se tocan cuando cambian).
+      const { shadowDistance: ortho, shadowMapSize: mapSize } = getSettings();
       if (shadowOrthoApplied.current !== ortho) {
         const cam = sun.current.shadow.camera;
         cam.left = -ortho;
@@ -232,7 +235,13 @@ export default function Atmosphere() {
         cam.updateProjectionMatrix();
         shadowOrthoApplied.current = ortho;
       }
-      const shadowTexel = (2 * ortho) / SHADOW_MAP_SIZE;
+      if (shadowMapApplied.current !== mapSize) {
+        sun.current.shadow.mapSize.set(mapSize, mapSize);
+        sun.current.shadow.map?.dispose(); // ⚠️ vigilar con ojos: dispose de RT en vivo (lección D133)
+        sun.current.shadow.map = null;
+        shadowMapApplied.current = mapSize;
+      }
+      const shadowTexel = (2 * ortho) / mapSize;
       // SOMBRA ANCLADA AL JUGADOR (RD-3): el frustum ortográfico de sombra SIGUE al jugador. Se
       // centra la luz Y su target en el jugador (coord ABSOLUTA, D112 — sin floating-origin). Snapping a
       // téxel: el centro se redondea a la rejilla del shadow map para que el borde NO "hierva" al caminar.
