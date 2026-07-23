@@ -15,7 +15,7 @@ import {
   CONNECTION_TIMEOUT_MS,
 } from '@polyheim/shared';
 import { log } from './logger';
-import { broadcastAll } from './send';
+import { broadcastAll, send } from './send';
 import type { World } from './state';
 
 const WEATHER_CHECK_MS = 2000; // cada cuánto el director re-evalúa el reloj para difundir clima
@@ -28,7 +28,20 @@ export function startLoops(world: World): void {
 
   /** Difunde el DELTA a cada cliente filtrado por su AOI; devuelve los bytes totales enviados. */
   function broadcastState(): number {
-    world.hub.updateVisibility();
+    // Transiciones de AOI (D147): al ENTRAR al área de un viewer se le manda ENTITY_JOIN (estado
+    // COMPLETO, con handle/acento — el DELTA no los lleva); al SALIR, ENTITY_LEAVE (el cliente
+    // despawnea el remoto — adiós cuerpo congelado en el borde). Van ANTES del DELTA del tick:
+    // TCP conserva el orden, así el cliente ya conoce la entidad cuando le llega su primer DELTA.
+    world.hub.updateVisibility(
+      (viewerId, target) => {
+        const c = world.peers.get(viewerId);
+        if (c) send(c.ws, { op: S2C.ENTITY_JOIN, entity: { ...target.state } });
+      },
+      (viewerId, targetId) => {
+        const c = world.peers.get(viewerId);
+        if (c) send(c.ws, { op: S2C.ENTITY_LEAVE, id: targetId });
+      },
+    );
     let bytesOut = 0;
     for (const c of world.conns) {
       if (c.entityId === null || c.ws.readyState !== WebSocket.OPEN) continue;

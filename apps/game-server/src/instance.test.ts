@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   applyMovement,
   asEntityId as E,
+  AOI_ENTER_M,
+  AOI_EXIT_M,
   MONOLITH,
   PLAYER_RADIUS,
   WORLD_OBSTACLES,
@@ -126,10 +128,15 @@ test('Instance.step (v10): un INPUT con jump eleva la y autoritativa y luego ate
   assert.ok(Math.abs(rt.state.y) < 1e-9, 'y=0 exacto al aterrizar');
 });
 
+// Distancias RELATIVAS a las constantes (D147): los tests sobreviven a re-afinar los radios.
+const INSIDE = AOI_ENTER_M - 10; // claramente dentro
+const BETWEEN = (AOI_ENTER_M + AOI_EXIT_M) / 2; // en la banda de histéresis
+const OUTSIDE = AOI_EXIT_M + 5; // claramente fuera
+
 test('Instance AOI: el DELTA siempre incluye al propio + los visibles', () => {
   const inst = new Instance('hub');
   inst.add(E(1), 'a', '#CBB89A', { x: 0, z: 0 }, 't1');
-  const b = inst.add(E(2), 'b', '#B8A07E', { x: 30, z: 0 }, 't2'); // 30 m < entra 40 → visible
+  const b = inst.add(E(2), 'b', '#B8A07E', { x: INSIDE, z: 0 }, 't2');
 
   inst.updateVisibility();
   assert.deepEqual(
@@ -141,7 +148,7 @@ test('Instance AOI: el DELTA siempre incluye al propio + los visibles', () => {
     'self + vecino cercano',
   );
 
-  b.state.x = 50; // 50 m > sale 45 → fuera del AOI
+  b.state.x = OUTSIDE;
   inst.updateVisibility();
   assert.deepEqual(
     inst.visibleDeltaFor(E(1)).map((e) => e.id),
@@ -150,27 +157,69 @@ test('Instance AOI: el DELTA siempre incluye al propio + los visibles', () => {
   );
 });
 
-test('Instance AOI: histéresis (entra 40, sale 45)', () => {
+test('Instance AOI: histéresis (entra a AOI_ENTER, sale a AOI_EXIT)', () => {
   const inst = new Instance('hub');
   inst.add(E(1), 'a', '#CBB89A', { x: 0, z: 0 }, 't1');
-  const b = inst.add(E(2), 'b', '#B8A07E', { x: 30, z: 0 }, 't2');
+  const b = inst.add(E(2), 'b', '#B8A07E', { x: INSIDE, z: 0 }, 't2');
 
   const sees = () => inst.visibleDeltaFor(E(1)).some((e) => e.id === E(2));
 
   inst.updateVisibility();
-  assert.ok(sees(), 'a 30 m: visible');
+  assert.ok(sees(), 'dentro: visible');
 
-  b.state.x = 42; // entre 40 y 45: estaba visible → SIGUE visible
+  b.state.x = BETWEEN; // en la banda: estaba visible → SIGUE visible
   inst.updateVisibility();
-  assert.ok(sees(), 'a 42 m: histéresis lo mantiene visible');
+  assert.ok(sees(), 'banda de histéresis: lo mantiene visible');
 
-  b.state.x = 46; // > 45 → sale
+  b.state.x = OUTSIDE;
   inst.updateVisibility();
-  assert.ok(!sees(), 'a 46 m: deja de verse');
+  assert.ok(!sees(), 'fuera: deja de verse');
 
-  b.state.x = 42; // entre 40 y 45 pero estaba FUERA → no re-entra (necesita < 40)
+  b.state.x = BETWEEN; // en la banda pero estaba FUERA → no re-entra (necesita < AOI_ENTER)
   inst.updateVisibility();
-  assert.ok(!sees(), 'a 42 m: histéresis NO lo re-incluye (re-entra solo < 40 m)');
+  assert.ok(!sees(), 'banda de histéresis: NO lo re-incluye (re-entra solo < AOI_ENTER)');
+});
+
+test('Instance AOI (D147): updateVisibility reporta ENTER/EXIT por viewer al cruzar el radio', () => {
+  const inst = new Instance('hub');
+  inst.add(E(1), 'a', '#CBB89A', { x: 0, z: 0 }, 't1');
+  const b = inst.add(E(2), 'b', '#B8A07E', { x: OUTSIDE, z: 0 }, 't2');
+  const events: string[] = [];
+  const run = () =>
+    inst.updateVisibility(
+      (viewer, target) => events.push(`enter:${viewer}->${target.state.id}`),
+      (viewer, targetId) => events.push(`exit:${viewer}->${targetId}`),
+    );
+
+  run(); // lejos: sin transiciones
+  assert.deepEqual(events, [], 'lejos: sin eventos');
+
+  b.state.x = INSIDE;
+  run(); // b entra al AOI de a (y a al de b): un ENTER por viewer, una sola vez
+  assert.deepEqual(events.sort(), ['enter:1->2', 'enter:2->1'], 'un ENTER por viewer');
+  events.length = 0;
+  run(); // sin moverse: SIN eventos repetidos (solo transiciones)
+  assert.deepEqual(events, [], 'estable: sin eventos');
+
+  b.state.x = OUTSIDE;
+  run();
+  assert.deepEqual(events.sort(), ['exit:1->2', 'exit:2->1'], 'un EXIT por viewer al salir');
+});
+
+test('Instance AOI (D147): visibleSnapshotFor = self + cercanos, y SIEMBRA el set (sin JOIN duplicado)', () => {
+  const inst = new Instance('hub');
+  inst.add(E(1), 'a', '#CBB89A', { x: 0, z: 0 }, 't1');
+  inst.add(E(2), 'b', '#B8A07E', { x: INSIDE, z: 0 }, 't2');
+  inst.add(E(3), 'c', '#B8A07E', { x: OUTSIDE, z: 0 }, 't3');
+
+  const snap = inst.visibleSnapshotFor(E(1));
+  assert.deepEqual(snap.map((e) => e.id).sort(), [1, 2], 'self + el cercano; el lejano NO va');
+  assert.equal(snap[0]?.handle, 'a', 'lleva el estado completo (con handle)');
+
+  // El próximo updateVisibility NO debe re-emitir ENTER de lo que el WELCOME ya entregó.
+  const events: string[] = [];
+  inst.updateVisibility((viewer, target) => events.push(`enter:${viewer}->${target.state.id}`));
+  assert.ok(!events.includes('enter:1->2'), 'sembrado: sin ENTER duplicado para el viewer 1');
 });
 
 test('Instance.remove: limpia los sets de AOI', () => {

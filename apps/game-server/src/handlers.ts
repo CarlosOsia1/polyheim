@@ -175,7 +175,9 @@ async function onHello(world: World, conn: Conn, msg: HelloMsg): Promise<void> {
         protocol: PROTOCOL_VERSION,
         tickHz: TICK_HZ,
         worldSeed: world.worldSeed,
-        entities: hub.snapshot(),
+        // D147: SOLO lo visible por AOI (+ siembra del set). El hub completo mandaba jugadores
+        // lejanos que jamás se actualizarían por DELTA → estatuas.
+        entities: hub.visibleSnapshotFor(prev.state.id),
         atmosphere: { biome: director.biome, weather: director.weather },
         serverTime: Date.now(),
         resumeToken: prev.token,
@@ -218,13 +220,14 @@ async function onHello(world: World, conn: Conn, msg: HelloMsg): Promise<void> {
     protocol: PROTOCOL_VERSION,
     tickHz: TICK_HZ,
     worldSeed: world.worldSeed,
-    entities: hub.snapshot(),
+    entities: hub.visibleSnapshotFor(id), // D147: solo lo visible por AOI (+ siembra del set)
     atmosphere: { biome: director.biome, weather: director.weather }, // sync de clima al entrar
     serverTime: Date.now(), // sincroniza el reloj día/noche
     resumeToken: token,
   });
   sendVoiceSnapshot(world, conn); // estado de voz de los demás (después del WELCOME)
-  broadcastExcept(world.conns, conn, { op: S2C.ENTITY_JOIN, entity: { ...rt.state } });
+  // D147: ya NO se difunde ENTITY_JOIN a todos — el updateVisibility del próximo tick (≤50 ms) se
+  // lo emite SOLO a los viewers que lo tengan dentro de su AOI (a los lejanos les llegará al acercarse).
   log.info({ id, handle, players: hub.entities.size }, 'join');
 }
 

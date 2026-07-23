@@ -5,7 +5,6 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { getNetClient, useNetState } from '../net/useNet';
-import { INTERP_DELAY_MS } from '../net/config';
 import type { Sample } from '../net/NetClient';
 import { surfaceHeightAt } from '@polyheim/terrain';
 import { prefersReducedMotion } from './motionPrefs';
@@ -14,10 +13,16 @@ import AvatarMesh from './AvatarMesh';
 
 /**
  * RemotePlayers (S0.5-H3 / S1.8-H2) — un avatar por entidad remota, interpolado con render-delay
- * (INTERP_DELAY_MS) entre snapshots. El roster (join/leave + identidad: handle + acento) viene del
- * store; las posiciones, por refs en useFrame (sin re-render). El avatar se tiñe con el acento del
- * residente y lleva su nameplate (identidad visible).
+ * ADAPTATIVO (D147: `net.remoteRenderTime()`, timeline del tick del server) entre snapshots. El
+ * roster (join/leave + identidad) viene del store; las posiciones, por refs en useFrame (sin
+ * re-render). La animación se alimenta de la VELOCIDAD AUTORITATIVA interpolada del cable
+ * (s.vx/s.vz) — la misma señal suave que anima al jugador local. PROHIBIDO volver a derivarla de
+ * la posición por diferencias finitas: ese ruido era el «montón de movimientos raros» (D147).
  */
+
+/** Umbral de "se está moviendo" (m/s)²: por debajo, la velocidad residual del frenado/ruido no
+ *  debe girar el cuerpo ni disparar el paso. 0.3 m/s (≈6 % de la marcha base). */
+const MOVING_SPEED_SQ = 0.3 * 0.3;
 
 function RemoteAvatar({
   id,
@@ -30,42 +35,30 @@ function RemoteAvatar({
 }) {
   const group = useRef<THREE.Group | null>(null);
   const net = useRef(getNetClient()).current;
-  const prev = useRef(new THREE.Vector3());
-  const inited = useRef(false);
-  const s = useRef<Sample>({ t: 0, x: 0, z: 0, yaw: 0 }).current; // muestra reutilizable (sin alloc/frame)
-  // Animación procedural (M3): la velocidad se DERIVA de la interpolación (no viaja extra por red).
+  const s = useRef<Sample>({ t: 0, x: 0, z: 0, yaw: 0, vx: 0, vz: 0 }).current; // muestra reutilizable (sin alloc/frame)
   const parts = useRef<AvatarParts>({ outer: null, body: null, cloak: null, spark: null });
   const motion = useRef(createAvatarMotionState()).current;
 
   useFrame((_, delta) => {
     const g = group.current;
     if (!g) return;
-    if (!net.sampleRemote(id, performance.now() - INTERP_DELAY_MS, s)) return;
+    if (!net.sampleRemote(id, net.remoteRenderTime(), s)) return;
     // Altura del avatar (D112 — coord ABSOLUTA; Three lo lleva camera-relative por su modelView fp64).
-    // v10 (D115): EN EL AIRE (salto) se usa la altura del CABLE interpolada (s.y); en tierra, la del
+    // v10 (D115): EN EL AIRE o NADANDO se usa la altura del CABLE interpolada (s.y); en tierra, la del
     // relieve procedural (barata y oculta el ruido sub-píxel del cable). `y`/`grounded` llegan en el DELTA.
     const y =
       s.grounded === false ? s.y ?? surfaceHeightAt(net.worldSeed, s.x, s.z) : surfaceHeightAt(net.worldSeed, s.x, s.z);
-    if (!inited.current) {
-      g.position.set(s.x, y, s.z);
-      prev.current.set(s.x, y, s.z);
-      inited.current = true;
-      return;
-    }
-    const dx = s.x - prev.current.x;
-    const dz = s.z - prev.current.z;
-    const moving = dx * dx + dz * dz > 1e-7;
-    const vx = delta > 0 ? dx / delta : 0;
-    const vz = delta > 0 ? dz / delta : 0;
     g.position.set(s.x, y, s.z);
-    prev.current.set(s.x, y, s.z);
-    // Giro con damping + bob/lean/manto/chispa — misma marcha que el avatar local (M3).
+    // Animación procedural (M3) con la velocidad del CABLE (D147): bob/lean/manto/chispa reciben la
+    // misma señal limpia que el avatar local; el heading persigue la dirección del movimiento real.
+    // (s.swimming queda disponible aquí para la pose de nado y futuras animaciones por estado.)
+    const moving = s.vx * s.vx + s.vz * s.vz > MOVING_SPEED_SQ;
     stepAvatarMotion(
       motion,
       parts.current,
-      vx,
-      vz,
-      moving ? Math.atan2(dx, dz) : null,
+      s.vx,
+      s.vz,
+      moving ? Math.atan2(s.vx, s.vz) : null,
       delta,
       prefersReducedMotion(),
     );
@@ -80,8 +73,10 @@ function RemoteAvatar({
     >
       <AvatarMesh cloakColor={accentColor} partsRef={parts} />
       {handle ? (
-        <Html position={[0, 2.6, 0]} center distanceFactor={11}>
-          {/* Nameplate mínimo de F1 (el de OSIA era componente de marca @osia/ui). */}
+        <Html position={[0, 2.6, 0]} center distanceFactor={11} zIndexRange={[10, 0]}>
+          {/* Nameplate mínimo de F1 (el de OSIA era componente de marca @osia/ui). zIndexRange: el
+              default de drei (~16 M) flotaba el nameplate SOBRE el menú/HUD (zIndex 20, reporte de
+              Carlos) — el HUD del jugador SIEMPRE va encima de lo del mundo → tope 10. */}
           <div
             style={{
               padding: '2px 8px',

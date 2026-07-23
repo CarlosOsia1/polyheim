@@ -121,10 +121,6 @@ export class Instance {
     for (const set of this.visible.values()) set.delete(id);
   }
 
-  snapshot(): EntityState[] {
-    return [...this.entities.values()].map((e) => ({ ...e.state }));
-  }
-
   /** Altura del terreno en (x,z) (v10): la usa el resume para re-pegar al suelo una entidad reubicada
    *  por posición corrupta. Sin sampler (tests) → 0, coherente con la sim 2.5D. */
   groundHeight(x: number, z: number): number {
@@ -186,10 +182,20 @@ export class Instance {
     }
   }
 
-  /** Recalcula el AOI por viewer (histéresis: entra a AOI_ENTER, sale a AOI_EXIT). */
-  updateVisibility(): void {
+  /**
+   * Recalcula el AOI por viewer (histéresis: entra a AOI_ENTER, sale a AOI_EXIT) y REPORTA las
+   * transiciones (D147): `onEnter`/`onExit` se invocan al cruzar el radio, para que el loop envíe
+   * ENTITY_JOIN/ENTITY_LEAVE SOLO a ese viewer. Sin esto, el cliente que dejaba de recibir a un
+   * remoto en su DELTA se quedaba con su último sample → un CUERPO CONGELADO en el borde del AOI
+   * (bug visto por Carlos). Los callbacks son opcionales (tests puros no los pasan).
+   */
+  updateVisibility(
+    onEnter?: (viewerId: EntityId, target: EntityRuntime) => void,
+    onExit?: (viewerId: EntityId, targetId: EntityId) => void,
+  ): void {
     // §7: cero asignaciones por tick — se itera el Map directo (el bucle interno muta `this.visible`,
     // no `this.entities`, así que doble-iterar sus values es seguro y evita el spread por tick).
+    // Los callbacks solo disparan en TRANSICIONES (raras), no por tick.
     for (const viewer of this.entities.values()) {
       let set = this.visible.get(viewer.state.id);
       if (!set) {
@@ -201,11 +207,45 @@ export class Instance {
         const dx = target.state.x - viewer.state.x;
         const dz = target.state.z - viewer.state.z;
         const d2 = dx * dx + dz * dz;
-        const radius = set.has(target.state.id) ? AOI_EXIT_SQ : AOI_ENTER_SQ;
-        if (d2 <= radius) set.add(target.state.id);
-        else set.delete(target.state.id);
+        const inSet = set.has(target.state.id);
+        if (d2 <= (inSet ? AOI_EXIT_SQ : AOI_ENTER_SQ)) {
+          if (!inSet) {
+            set.add(target.state.id);
+            onEnter?.(viewer.state.id, target);
+          }
+        } else if (inSet) {
+          set.delete(target.state.id);
+          onExit?.(viewer.state.id, target.state.id);
+        }
       }
     }
+  }
+
+  /**
+   * Snapshot para el WELCOME de `viewerId` (D147): SOLO la propia entidad + las que caen dentro de
+   * AOI_ENTER, y SIEMBRA el set de visibilidad con ellas (así el updateVisibility del próximo tick
+   * no re-emite JOIN de lo que el WELCOME ya entregó). Antes el WELCOME mandaba el hub COMPLETO:
+   * un jugador lejano llegaba una vez y jamás se actualizaba → la misma estatua del bug del AOI.
+   */
+  visibleSnapshotFor(viewerId: EntityId): EntityState[] {
+    const viewer = this.entities.get(viewerId);
+    if (!viewer) return [];
+    let set = this.visible.get(viewerId);
+    if (!set) {
+      set = new Set<EntityId>();
+      this.visible.set(viewerId, set);
+    } else set.clear(); // resume: re-sembrar desde cero (el cliente reseteó sus remotos con el WELCOME)
+    const out: EntityState[] = [{ ...viewer.state }];
+    for (const target of this.entities.values()) {
+      if (target.state.id === viewerId) continue;
+      const dx = target.state.x - viewer.state.x;
+      const dz = target.state.z - viewer.state.z;
+      if (dx * dx + dz * dz <= AOI_ENTER_SQ) {
+        set.add(target.state.id);
+        out.push({ ...target.state });
+      }
+    }
+    return out;
   }
 
   /**

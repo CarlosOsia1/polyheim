@@ -145,9 +145,14 @@ export const SIM_BANK_REFILL_RATE = 1.05; // margen de reloj: jitter honesto no 
 /** Instancias. */
 export const INSTANCE_CAPACITY = 12; // techo del hub en Fase 0
 
-/** AOI (interest management, docs/05 §5.3): entra a 40 m, sale a 45 m (histéresis). */
-export const AOI_ENTER_M = 40;
-export const AOI_EXIT_M = 45;
+/**
+ * AOI (interest management, docs/05 §5.3). D147 (S10): 40/45 → 320/352 (cifra elegida por Carlos;
+ * a 40 m los jugadores desaparecían «demasiado cerca»). La histéresis del 10 % evita el parpadeo
+ * en el borde. El server EMITE ENTITY_JOIN/ENTITY_LEAVE POR VIEWER al cruzar estos radios
+ * (spawn/despawn de remotos en cliente).
+ */
+export const AOI_ENTER_M = 320;
+export const AOI_EXIT_M = 352;
 /** Presupuesto de red objetivo por jugador/tick (docs/05 §5.4). */
 export const AOI_BUDGET_BYTES = 1500;
 

@@ -20,6 +20,7 @@ import {
   WireErrorCode,
   normalizeChat,
   PROTOCOL_VERSION,
+  TICK_MS,
   DEFAULT_WORLD_ID,
   DEFAULT_WORLD_SEED,
   DEFAULT_ACCENT_COLOR,
@@ -29,8 +30,9 @@ import {
   asEntityId,
   type S2CMessage,
   type VoiceSignalKind,
+  type EntityState,
 } from '@polyheim/shared';
-import { netConfig } from './config';
+import { netConfig, INTERP_DELAY_MIN_MS, INTERP_DELAY_MAX_MS } from './config';
 import {
   setNetState,
   pushChatMessage,
@@ -43,7 +45,26 @@ import {
 import { applyServerAtmosphere } from '../world/atmosphereRuntime';
 import { reportServerOffset } from './serverClock';
 
-export type Sample = { t: number; x: number; z: number; yaw: number; y?: number; grounded?: boolean };
+/**
+ * Muestra del buffer de interpolación de un remoto. `t` vive en la TIMELINE DEL SERVER
+ * (tick × TICK_MS), NO en la hora de llegada (D147): las llegadas por WS/TCP vienen en ráfagas
+ * (jitter) y usar `performance.now()` metía ese ruido directo en la interpolación → tembladera.
+ * `vx/vz` es la velocidad AUTORITATIVA del cable: anima al remoto (bob/lean/heading) con la
+ * MISMA señal suave que usa el jugador local — antes se re-derivaba numéricamente de la posición
+ * interpolada y el ruido volvía loca la animación. `swimming` viaja para la pose de nado (futuras
+ * animaciones leen de aquí, no re-derivan).
+ */
+export type Sample = {
+  t: number;
+  x: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+  y?: number;
+  grounded?: boolean;
+  swimming?: boolean;
+};
 type Remote = { handle: string; accentColor: string; buffer: Sample[] };
 
 const HANDLES = [
@@ -59,12 +80,29 @@ const HANDLES = [
   'Deneb',
 ];
 const BUFFER_MAX = 30;
+/** Extrapolación MÁXIMA (s) cuando el buffer se agota (snapshot tardío): se avanza con la última
+ *  velocidad del cable hasta este tope y luego se congela. Estándar de la industria (Source ~0.25 s);
+ *  corto para no dispararse lejos ante un stall real. */
+const EXTRAP_MAX_S = 0.2;
 /** Tope de inputs sin confirmar. Si el server deja de emitir DELTA con el WS abierto, `pending`
  *  crecería a ritmo de frame y el replay de reconciliación sería O(n)/frame; se descartan los
  *  más viejos (ya nunca se van a confirmar). Holgado: ~4 s a 60 fps. */
 const MAX_PENDING = 256;
 const TWO_PI = Math.PI * 2;
 const voiceEnc = new TextEncoder(); // para medir el tamaño en bytes del payload de voz
+
+/** Copia un Sample completo a `out` (clamps de sampleRemote; cero asignaciones). */
+function copySample(s: Sample, out: Sample): void {
+  out.t = s.t;
+  out.x = s.x;
+  out.z = s.z;
+  out.yaw = s.yaw;
+  out.vx = s.vx;
+  out.vz = s.vz;
+  out.y = s.y;
+  out.grounded = s.grounded;
+  out.swimming = s.swimming;
+}
 
 function randomHandle(): string {
   const name = HANDLES[Math.floor(Math.random() * HANDLES.length)] ?? 'Viajero';
@@ -172,6 +210,17 @@ export class NetClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null; // PING app para sync de reloj
   private remotes = new Map<number, Remote>();
+
+  // ── Timeline de interpolación de remotos (D147, patrón Gaffer/Mirror): el buffer se indexa por el
+  //    TICK del server (t = tick × TICK_MS) y se reproduce a `remoteRenderTime()` = estimación de
+  //    «ahora del server» − delay ADAPTATIVO. El offset persigue el MÍNIMO de (llegada − tickMs)
+  //    (la ruta sin cola); el jitter medido dimensiona el delay: red limpia ≈ INTERP_DELAY_MIN_MS
+  //    (~35 ms menos que el fijo de antes), red sucia sube sola hasta el MAX.
+  private lastTickMs = 0; // t (timeline server) del último DELTA — siembra los buffers de JOIN
+  private tickOffset = 0; // EWMA de performance.now() − tickMs (estima el reloj de ticks en local)
+  private tickOffsetInited = false;
+  private jitterMs = 0; // EWMA de la desviación de llegada (dimensiona el delay)
+  private interpDelayMs = INTERP_DELAY_MAX_MS; // arranca conservador; converge al jitter real
 
   connect(): void {
     if (this.wantConnected) return;
@@ -285,17 +334,18 @@ export class NetClient {
         this.pending.length = 0;
         this.ackSeq = 0;
         this.remotes.clear();
+        // Timeline de remotos (D147): reconectar puede traer OTRO conteo de ticks (server reiniciado)
+        // → re-estimar desde cero (el primer DELTA la vuelve a sembrar).
+        this.lastTickMs = 0;
+        this.tickOffsetInited = false;
+        this.jitterMs = 0;
+        this.interpDelayMs = INTERP_DELAY_MAX_MS;
         this.onReset?.(); // cierra las PCs de voz (la roster puede traer ids nuevos)
         resetAux(); // limpia voz/burbujas de la sesión anterior
         for (const e of msg.entities) {
           if (e.id === msg.selfId)
             this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld, swimming: e.swimming };
-          else
-            this.remotes.set(e.id, {
-              handle: e.handle,
-              accentColor: e.accentColor,
-              buffer: [{ t: performance.now(), x: e.x, z: e.z, yaw: e.yaw, y: e.y, grounded: e.grounded }],
-            });
+          else this.remotes.set(e.id, { handle: e.handle, accentColor: e.accentColor, buffer: [this.seedSample(e)] });
         }
         applyServerAtmosphere(msg.atmosphere.biome, msg.atmosphere.weather); // sync de clima al entrar
         reportServerOffset(msg.serverTime - Date.now(), true); // offset inicial (lo refina el PING)
@@ -306,7 +356,9 @@ export class NetClient {
         break;
       }
       case S2C.DELTA: {
-        const now = performance.now();
+        // ── Timeline del server (D147): el sample se sella con el TICK, no con la hora de llegada.
+        const tMs = msg.tick * TICK_MS;
+        this.observeTick(tMs);
         for (const e of msg.entities) {
           if (e.id === this.selfId) {
             this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld, swimming: e.swimming };
@@ -314,12 +366,12 @@ export class NetClient {
           }
           let r = this.remotes.get(e.id);
           if (!r) {
-            // handle/acento llegan por WELCOME/ENTITY_JOIN, no en el DELTA: default hasta entonces.
+            // Carrera rara (el JOIN del AOI viaja ANTES en el mismo tick): default hasta que llegue.
             r = { handle: '', accentColor: DEFAULT_ACCENT_COLOR, buffer: [] };
             this.remotes.set(e.id, r);
             this.publish();
           }
-          r.buffer.push({ t: now, x: e.x, z: e.z, yaw: e.yaw, y: e.y, grounded: e.grounded });
+          r.buffer.push({ t: tMs, x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, grounded: e.grounded, swimming: e.swimming });
           if (r.buffer.length > BUFFER_MAX) r.buffer.shift();
         }
         // Reconciliación: descartar los inputs que el server ya confirmó (seq <= ackSeq).
@@ -328,13 +380,20 @@ export class NetClient {
         break;
       }
       case S2C.ENTITY_JOIN: {
+        // D147: JOIN ahora también significa «(re)entró a TU AOI». Si el remoto ya existía (carrera
+        // DELTA-antes-que-JOIN, o re-entrada), se actualiza identidad y se RESETEA el buffer: sin
+        // esto, interpolaría desde samples viejos de antes del despawn → un barrido por el mapa.
         const e = msg.entity;
-        if (e.id !== this.selfId && !this.remotes.has(e.id)) {
-          this.remotes.set(e.id, {
-            handle: e.handle,
-            accentColor: e.accentColor,
-            buffer: [{ t: performance.now(), x: e.x, z: e.z, yaw: e.yaw, y: e.y, grounded: e.grounded }],
-          });
+        if (e.id !== this.selfId) {
+          const r = this.remotes.get(e.id);
+          if (r) {
+            r.handle = e.handle;
+            r.accentColor = e.accentColor;
+            r.buffer.length = 0;
+            r.buffer.push(this.seedSample(e));
+          } else {
+            this.remotes.set(e.id, { handle: e.handle, accentColor: e.accentColor, buffer: [this.seedSample(e)] });
+          }
           this.publish();
         }
         break;
@@ -413,6 +472,49 @@ export class NetClient {
     this.ws.send(encode({ op: C2S.VOICE_STATE, flags }));
   }
 
+  /** Sample-semilla de un EntityState (WELCOME/JOIN): sellado al último tick conocido — entra a la
+   *  MISMA timeline que los DELTA que siguen (con 0 el clamp de sampleRemote lo sirve igual). */
+  private seedSample(e: EntityState): Sample {
+    return { t: this.lastTickMs, x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, grounded: e.grounded, swimming: e.swimming };
+  }
+
+  /**
+   * Alimenta la estimación del reloj de ticks (D147). `tickOffset` ≈ now − tickMs por la ruta SIN
+   * cola: baja rápido (llegada temprana = mejor estimación) y sube lentísimo (solo deriva real de
+   * reloj). `jitterMs` mide la desviación típica de llegada y dimensiona el delay adaptativo:
+   * delay = 1 intervalo de snapshot + 3× jitter + margen, clamp [MIN, MAX] — Gaffer/Mirror.
+   */
+  private observeTick(tMs: number): void {
+    const off = performance.now() - tMs;
+    if (!this.tickOffsetInited || Math.abs(off - this.tickOffset) > 1000) {
+      this.tickOffset = off; // primera muestra o discontinuidad (stall largo/reinicio): snap
+      this.jitterMs = 0;
+      this.tickOffsetInited = true;
+    } else if (off < this.tickOffset) {
+      this.tickOffset += (off - this.tickOffset) * 0.25; // ruta más rápida vista: adoptar pronto
+    } else {
+      this.tickOffset += (off - this.tickOffset) * 0.002; // deriva de reloj: seguirla despacio
+    }
+    const dev = off - this.tickOffset; // ≥ ~0: cuánto llegó ENCOLADO este DELTA vs la ruta limpia
+    this.jitterMs += (Math.max(0, dev) - this.jitterMs) * 0.05;
+    const target = Math.min(INTERP_DELAY_MAX_MS, Math.max(INTERP_DELAY_MIN_MS, TICK_MS + this.jitterMs * 3 + 5));
+    this.interpDelayMs += (target - this.interpDelayMs) * 0.05; // sin saltos: el delay DERIVA suave
+  }
+
+  /**
+   * Instante (en la TIMELINE del server, ms) al que se renderizan los remotos este frame:
+   * «ahora del server» estimado − delay adaptativo. Todo consumidor de remotos (avatares, y a
+   * futuro audio espacial/acciones) DEBE leer este mismo reloj o se desincronizan entre sí.
+   */
+  remoteRenderTime(): number {
+    return performance.now() - this.tickOffset - this.interpDelayMs;
+  }
+
+  /** Delay de interpolación vigente (ms) — observabilidad (PerfHUD) y consumidores futuros. */
+  get interpolationDelayMs(): number {
+    return this.interpDelayMs;
+  }
+
   getRemoteIds(): number[] {
     return [...this.remotes.keys()];
   }
@@ -432,12 +534,7 @@ export class NetClient {
     const buf = r.buffer;
     const first = buf[0]!;
     if (renderTime <= first.t) {
-      out.t = first.t;
-      out.x = first.x;
-      out.z = first.z;
-      out.yaw = first.yaw;
-      out.y = first.y; // v10: altura del salto (para render en el aire)
-      out.grounded = first.grounded;
+      copySample(first, out);
       return true;
     }
     for (let i = 0; i < buf.length - 1; i++) {
@@ -449,9 +546,14 @@ export class NetClient {
         out.t = renderTime;
         out.x = a.x + (b.x - a.x) * k;
         out.z = a.z + (b.z - a.z) * k;
+        // Velocidad del CABLE interpolada (D147): la señal que anima al remoto (bob/lean/heading) —
+        // suave por construcción, igual que la del jugador local (nunca derivar de la posición).
+        out.vx = a.vx + (b.vx - a.vx) * k;
+        out.vz = a.vz + (b.vz - a.vz) * k;
         // v10: altura del salto interpolada (chorda la parábola a 20 Hz; Hermite con vy = mejora de P4).
         out.y = (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * k;
         out.grounded = (a.grounded ?? true) && (b.grounded ?? true); // en el aire si CUALQUIER extremo lo está
+        out.swimming = (k < 0.5 ? a.swimming : b.swimming) ?? false; // booleano: el extremo más cercano
         // Yaw es un ángulo: interpolar por el ARCO CORTO (normalizar el delta a [-π, π]). Sin esto,
         // cruzar ±π gira el camino largo (~360° fantasma) y desalinea el audio espacial del remoto.
         let dyaw = b.yaw - a.yaw;
@@ -461,13 +563,18 @@ export class NetClient {
         return true;
       }
     }
-    const last = buf[buf.length - 1]!; // clamp al último (sin extrapolar)
-    out.t = last.t;
-    out.x = last.x;
-    out.z = last.z;
-    out.yaw = last.yaw;
-    out.y = last.y; // v10
-    out.grounded = last.grounded;
+    // Buffer agotado (snapshot tardío): EXTRAPOLAR con la última velocidad del cable, acotado a
+    // EXTRAP_MAX_S (D147). Antes se congelaba en seco → microtirones con cada llegada tardía; ahora
+    // el remoto sigue su inercia 1-2 ticks y el próximo snapshot lo re-engancha casi sin costura.
+    const last = buf[buf.length - 1]!;
+    copySample(last, out);
+    const ahead = Math.min((renderTime - last.t) / 1000, EXTRAP_MAX_S);
+    if (ahead > 0 && last.grounded !== false) {
+      // Solo en SUELO/AGUA (movimiento ~lineal). En el AIRE no: la parábola extrapolada linealmente
+      // dispara el arco del salto (mejor sostener el último punto que inventar uno peor).
+      out.x += last.vx * ahead;
+      out.z += last.vz * ahead;
+    }
     return true;
   }
 
