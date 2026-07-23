@@ -228,7 +228,10 @@ const SPARKLE_CUTOFF = 1.05;
  *   del grid (zona de fundido al terreno natural, fuera de la cuenca contenida). NO define la orilla (eso lo
  *   hace el depth); solo acota el disco muy por fuera de la orilla real. Pasar `lake.rRim`.
  */
-export function createWaterMaterial(rWater: number, rClip: number): {
+/** `reflectRes` (D128, P-A6): escala del render target del reflejo (× drawingBuffer). Default = lagos (0.75,
+ *  nítido de cerca). Los RÍOS pasan una MÁS BAJA: su cinta cruza TODO el mapa (jamás se culléa → su reflector
+ *  re-renderiza la escena CADA frame) y se mira a distancia/rasante con olas → la nitidez no se aprecia. */
+export function createWaterMaterial(rWater: number, rClip: number, reflectRes: number = REFLECT_RES): {
   material: MeshBasicNodeMaterial;
   tick: (
     sunDir?: THREE.Vector3,
@@ -239,7 +242,8 @@ export function createWaterMaterial(rWater: number, rClip: number): {
     moonInt?: number,
   ) => void;
   setSeason: (tintLinear: THREE.Color, strength: number) => void;
-  reflector: ReturnType<typeof reflector>; // Water.tsx ancla su `.target` al nivel del lago y lo dispose
+  /** Water.tsx ancla su `.target` al nivel del lago y lo dispose. `null` = reflejo APAGADO (reflectRes ≤ 0, D131). */
+  reflector: ReturnType<typeof reflector> | null;
 } {
   // Reloj de animación = el nodo `time` del renderer (auto-actualizado cada frame por el propio renderer, NO por
   // mi useFrame) → las olas/espuma/glint se mueven SIEMPRE, inmune a cualquier problema del update de uniforms.
@@ -271,7 +275,9 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   // ⭐ REFLEXIÓN PLANAR (S6): nodo `reflector` — renderiza la escena desde una cámara ESPEJO al plano del agua a un
   // render target y lo muestrea. Se auto-actualiza en el ciclo de nodos → coexiste con el post de AtmosphereFX sin
   // tocarlo. `bounces:false` = 1 render/frame. Su `.target` (el plano espejo) lo ancla `Water.tsx` al nivel del lago.
-  const refl = reflector({ resolutionScale: REFLECT_RES, bounces: false, generateMipmaps: false, samples: 0 });
+  // `reflectRes <= 0` (D131, experimento de Carlos «quitemos todo el reflejo a ver cuántos fps suben»): SIN
+  // reflector — ni nodo ni re-render de escena; el término de reflejo cae al color de bajío del bioma (mate).
+  const refl = reflectRes > 0 ? reflector({ resolutionScale: reflectRes, bounces: false, generateMipmaps: false, samples: 0 }) : null;
   // ⭐⭐ FIX DEL FREEZE (raíz CONFIRMADA con el código de three@0.184.0): el reflector solo excluye SU PROPIO mesh
   // (`ReflectorNode.js:544/578`), NO los otros lagos. Así, el reflejo del lago A dibujaba la SUPERFICIE del lago B
   // adentro; y esa superficie muestrea el framebuffer en vivo (`viewportSharedTexture`/`viewportDepthTexture`) para
@@ -283,7 +289,7 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   // ⭐ S7 (D123): el MISMO monkey-patch oculta además SOL/halo/LUNA/estrellas (marcados `hideFromReflection` en
   // SunMoon/Starfield) → el reflejo lleva CIELO + terreno, sin los astros (mata el overdraw del sol; la luna se
   // sintetiza como moonglade). El domo NO se marca → el cielo sí se refleja.
-  {
+  if (refl !== null) {
     const base = refl.reflector as unknown as {
       updateBefore: (frame: { scene: THREE.Scene }) => unknown;
     };
@@ -476,8 +482,12 @@ export function createWaterMaterial(rWater: number, rClip: number): {
   //    el monkey-patch de arriba) → el cielo da qué reflejar día y noche, sin el overdraw del sol que trababa y sin
   //    un disco de luna mal ubicado (la luna se sintetiza aparte, ver moonglade). El UV se distorsiona con la normal
   //    de ola (rizado). Ponderada por Fresnel: al RASANTE domina el reflejo; casi VERTICAL Fresnel→0 y domina `body`.
-  refl.uvNode = refl.uvNode!.add(nFlat.xz.mul(REFLECT_DISTORT).mul(saturate(waterMeters.mul(0.6))));
-  const reflCol = refl.rgb as unknown as Vec3Node;
+  // Sin reflector (D131): el «reflejo» degrada al color de BAJÍO del bioma (mate, sin re-render) → el fresnel
+  // rasante aclara hacia el color propio del agua en vez de espejar la escena.
+  if (refl !== null) {
+    refl.uvNode = refl.uvNode!.add(nFlat.xz.mul(REFLECT_DISTORT).mul(saturate(waterMeters.mul(0.6))));
+  }
+  const reflCol = (refl !== null ? refl.rgb : shallow) as unknown as Vec3Node;
   const reflTinted = mix(reflCol, reflCol.mul(shallow) as unknown as Vec3Node, float(REFLECT_BIOME_TINT));
   // ⭐ S7: tinte lunar SUTIL del reflejo de noche (el cielo reflejado ya es frío; esto lo refuerza con el color REAL
   // de la luna, modulado por presencia de luna). D117: MODULA sobre lo derivado del bioma/cielo, no lo reemplaza.

@@ -15,6 +15,6 @@
     "build": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
-    "test": "tsx src/noise/hash.test.ts && tsx src/noise/openSimplex2.test.ts && tsx src/height.test.ts && tsx src/water.test.ts && tsx src/biome/climate.test.ts && tsx src/biome/biome.test.ts && tsx src/biome/cells.test.ts && tsx src/biome/relief.test.ts && tsx src/biome/sky.test.ts && tsx src/biome/soil.test.ts && tsx src/biome/species.test.ts && tsx src/biome/scatter.test.ts"
+    "test": "tsx src/noise/hash.test.ts && tsx src/noise/openSimplex2.test.ts && tsx src/height.test.ts && tsx src/water.test.ts && tsx src/drainage.test.ts && tsx src/riverNet.test.ts && tsx src/biome/climate.test.ts && tsx src/biome/biome.test.ts && tsx src/biome/cells.test.ts && tsx src/biome/relief.test.ts && tsx src/biome/sky.test.ts && tsx src/biome/soil.test.ts && tsx src/biome/species.test.ts && tsx src/biome/scatter.test.ts"
   }
 }

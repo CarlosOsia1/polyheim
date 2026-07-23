@@ -20,10 +20,11 @@
  * llama en la carga del módulo, solo dentro de funciones (binding vivo, resuelto al invocar).
  */
 
-import { heightAt } from './height';
+import { heightAt, surfaceHeightAt } from './height';
 import { noise2 } from './noise/openSimplex2';
 import { fbm } from './field/fbm';
 import { SUBSEED } from './config';
+import { nearestRiverAt, riverFloorAt, smin, RIVER_RIM_SOFT, RIVER_VALLEY_HALF, RIVER_CONTAIN_SLACK } from './riverNet';
 
 /** Tipo de cuerpo de agua (u8 compacto para el cable/lógica). */
 export const WATER_KIND = { lake: 0, river: 1 } as const;
@@ -127,7 +128,7 @@ function basinProfile(dEff: number, lake: LakeDesc): number {
 function composeOneLake(seed: number, x: number, z: number, base: number, lake: LakeDesc, level: number): number {
   const dx = x - lake.cx;
   const dz = z - lake.cz;
-  const d = Math.hypot(dx, dz);
+  const d = Math.sqrt(dx * dx + dz * dz); // NO Math.hypot: implementation-defined → desync C=S (D125)
   if (d >= lake.rBlend + SHORE.amp) return base; // muy lejos: terreno natural intacto
   const dEff = d + shoreWarp(seed, x, z); // distancia radial ORGÁNICA (orilla no-circular)
   if (dEff >= lake.rBlend) return base; // fuera del vaso orgánico
@@ -153,7 +154,7 @@ export function composeLakeTest(seed: number, x: number, z: number, base: number
 function lakeAtOne(seed: number, x: number, z: number, lake: LakeDesc, level: number): WaterSample | null {
   const dx = x - lake.cx;
   const dz = z - lake.cz;
-  const d = Math.hypot(dx, dz);
+  const d = Math.sqrt(dx * dx + dz * dz); // NO Math.hypot: implementation-defined → desync C=S (D125)
   if (d >= lake.rWater + SHORE.amp) return null; // cota geométrica barata: dEff > rWater seguro (sin fbm)
   if (d + shoreWarp(seed, x, z) >= lake.rWater) return null; // agua solo dentro de la lámina orgánica
   const surf = composeLakeTest(seed, x, z, heightAt(seed, x, z)); // suelo tallado == surfaceHeightAt
@@ -162,14 +163,78 @@ function lakeAtOne(seed: number, x: number, z: number, lake: LakeDesc, level: nu
   return { level, kind: WATER_KIND.lake, depth };
 }
 
+// ── RÍO POR DRENAJE (rework D125 — reemplaza el río-por-RUIDO «look Minecraft» de D124, que daba cuadrados
+//    dispersos). El cauce, su ANCHO y su NIVEL salen de la RED TRAZADA (`riverNet.ts`: polilíneas por el grafo de
+//    drenaje + Chaikin + ancho ∝ √caudal). Aquí solo se TALLA el valle en `surfaceHeightAt` y se muestrea el agua
+//    para `waterLevelAt`, REUSANDO el patrón del LAGO: la cuenca se diseña RELATIVA AL NIVEL (el lecho queda bajo
+//    la lámina GARANTIZADO, sin depender de bumps del terreno) y un labio la contiene. C1 (smoothstep) → normal
+//    continua. PURO/bit-exacto: la geometría del río la da `riverNet` (solo + − * / sqrt); el nivel desciende
+//    (running-min en `riverNet`) → el agua nunca corre cuesta arriba. Los ríos son ESTÉTICOS: no mueven al jugador.
+// Cauce = VALLE que SOLO HUNDE (D125, dirección de Carlos: «el agua CAVA valles, no MONTAÑAS»). El TALLADO en sí —
+// combinar con smooth-min TODOS los ríos cercanos (mata el acantilado entre segmentos/confluencias) — vive en
+// `riverNet.riverFloorAt`. Aquí quedan: la supresión por lago y el smin FINAL contra el terreno. SIEMPRE activo
+// (D126: la generación de ríos ES la generación — el flag/modos de debug dejaron de existir).
+
+/** Margen (m) del CORREDOR de agua tras el semiancho = el PIE DEL VALLE completo (D126: el agua es el paso final
+ *  SOBRE el valle — puede existir en cualquier punto del valle que quede bajo la lámina; la orilla real la pone el
+ *  criterio depth>0 en la física y el depth-clip en el render). La FÍSICA (`riverAt`) y el RENDER (malla del
+ *  cliente) usan EXACTAMENTE este mismo ancho → lo que VES es con lo que INTERACTÚAS. El cliente importa esta constante.
+ *  ⚠️ LITERAL a propósito (== RIVER_VALLEY_HALF, test-guardián en water.test.ts): leer el binding de riverNet AQUÍ
+ *  (nivel de módulo) revienta por TDZ cuando la evaluación del ciclo height↔water↔riverNet entra por riverNet
+ *  (p. ej. su test). La regla del ciclo es: bindings solo DENTRO de funciones, jamás en la carga. */
+export const RIVER_WATER_MARGIN = 10;
+
+/** ¿El río está SUPRIMIDO en (x,z)? Solo dentro de la huella de un LAGO (los lagos ganan; la unión río↔lago de
+ *  verdad llega con los lagos procedurales P4e/P5). Ya NO se suprime en el claro-origen: eso cortaba el valle
+ *  donde la línea seguía (violaba «línea = valle siempre», D125). */
+function riverSuppressed(x: number, z: number): boolean {
+  for (let i = 0; i < LAKES.length; i++) {
+    const l = LAKES[i]!;
+    const dx = x - l.cx;
+    const dz = z - l.cz;
+    const rr = l.rBlend + SHORE.amp;
+    if (dx * dx + dz * dz < rr * rr) return true; // dentro de un lago: el lago manda (unión río↔lago = P4e/P5)
+  }
+  return false;
+}
+
+/**
+ * Talla el valle del río en `base` (surfaceHeightAt): `smin(pisoMultiRío, terreno)`. SOLO HUNDE (smin ≤ base → sin
+ * «montañas»); el piso combina TODOS los ríos cercanos (`riverFloorAt`) → sin acantilado en confluencias; la unión
+ * valle↔terreno la redondea el smin. C1 → normal continua.
+ */
+export function composeRiver(seed: number, x: number, z: number, base: number): number {
+  if (riverSuppressed(x, z)) return base;
+  const floor = riverFloorAt(seed, x, z);
+  if (floor === null) return base;
+  return smin(floor, base, RIVER_RIM_SOFT);
+}
+
+/**
+ * Muestra de agua de RÍO en (x,z), o `null`. El agua vive DENTRO del cauce (`dist ≤ half`); el valle es tierra.
+ * La profundidad se mide contra `surfaceHeightAt` (que ya incluye la talla) → > 0 en el cauce, 0 en la orilla.
+ */
+function riverAt(seed: number, x: number, z: number): WaterSample | null {
+  if (riverSuppressed(x, z)) return null;
+  const hit = nearestRiverAt(seed, x, z);
+  if (hit === null || hit.dist > hit.half + RIVER_WATER_MARGIN) return null; // fuera del CORREDOR (mismo ancho que la malla)
+  // CONTENCIÓN NATURAL (D126, fix «agua en el aire»): sin agua donde el terreno ORIGINAL no podía contenerla
+  // (laderas/bordes de meseta bajo la lámina). `heightAt` va ANTES que `surfaceHeightAt` (mucho más barato).
+  if (heightAt(seed, x, z) < hit.level - RIVER_CONTAIN_SLACK) return null;
+  const surf = surfaceHeightAt(seed, x, z);
+  const depth = hit.level - surf;
+  if (depth <= 0) return null; // el terreno alcanza/supera la lámina → seco (mismo criterio que el depth-clip del render)
+  return { level: hit.level, kind: WATER_KIND.river, depth };
+}
+
 /**
  * Nivel de agua en (x,z), o `null` si es tierra seca. FUENTE ÚNICA de verdad del agua (física + render).
- * P1/P2: los lagos-test (2). P4 lo compondrá con los ríos: `<lago> ?? riverAt(...)`.
+ * Los LAGOS ganan primero (orden estable, no se solapan); si ningún lago moja, se prueba el RÍO (D124).
  */
 export function waterLevelAt(seed: number, x: number, z: number): WaterSample | null {
   for (let i = 0; i < LAKES.length; i++) {
     const s = lakeAtOne(seed, x, z, LAKES[i]!, lakeLevel(seed, i));
     if (s) return s;
   }
-  return null;
+  return riverAt(seed, x, z);
 }

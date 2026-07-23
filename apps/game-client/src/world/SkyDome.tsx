@@ -35,6 +35,10 @@ export default function SkyDome() {
     const mesh = new THREE.Mesh(geo, material);
     mesh.frustumCulled = false;
     mesh.renderOrder = -1;
+    // D130 (pedido de Carlos, «por ahora»): el DOMO tampoco va al reflejo del agua — el cielo reflejado lavaba
+    // el color del agua a cian claro. Mismo mecanismo que sol/luna/estrellas (D123): el monkey-patch del
+    // reflector oculta lo marcado. El agua sigue reflejando terreno/árboles/scatter. Revertir = borrar esta línea.
+    mesh.userData.hideFromReflection = true;
     return mesh;
   }, [topU, horU]);
 

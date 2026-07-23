@@ -69,6 +69,51 @@ Electron (D106). Luego **F2** (combate/parry EN RED — el riesgo nº1 de diseñ
   no. ¿Se meten keyframes intermedios (mediodía real más intenso/cenital)? **Toca la atmósfera heredada de OSIA
   (D100 «el clima de OSIA tal cual»)** → sería una divergencia CONSCIENTE a registrar, como la niebla de D108.
 
+**🆕 PREGUNTAS ABIERTAS QUE SALIERON DE D126 (S9 — revisión adversarial de los ríos):**
+- 🟠 **P-A3. VALLES-CAÑÓN: ¿se consagran o se re-arquitecta el tallado?** La revisión multi-agente midió
+  (empíricamente, seed 1337) que `riverFloorAt` **sobre-cava ~3–5× el perfil diseñado**: el fold de `smin`
+  NO es idempotente (`smin(a,a,5)=a−1.25`) y los buckets del índice espacial repiten cada segmento **×25 sin
+  dedup** → lecho real 4–6+ m bajo el diseño de −2.2 m, y una franja de terreno BAJO la lámina mucho más ancha
+  que el corredor de agua (mediana ~28 m, «trinchera» seca bajo el nivel del agua). *(Mitigada después en la
+  misma S9: el corredor pasó a cubrir el pie del valle completo — `RIVER_WATER_MARGIN = RIVER_VALLEY_HALF` —
+  así que el valle inundable queda CON agua; solo persiste trinchera residual donde el sobre-tallado excede
+  `rValley`, cola p90.)* *(S9 FINAL, D126.8: el síntoma visible quedó NEUTRALIZADO — la lámina ahora se hornea
+  del piso REAL (`riverFloorOn + fill`), así que el agua reposa en el fondo tal cual esté de sobre-tallado, y
+  si esta pregunta algún día re-arquitectura el fold, la lámina lo sigue sola. Lo que queda de P-A3 es la
+  cuestión ESTÉTICA/de deuda: ¿consagrar los valles-cañón (hoy el look aprobado) o volver al perfil diseñado?
+  El intento de re-tallado (dedup + min duro por cadena) quedó documentado en D126.7 como implementación de
+  referencia si un día se decide (b) — Carlos lo frenó a tiempo en S9: «los valles no se tocan».)* ⚠️ **PERO ese sobre-tallado
+  ES el look que Carlos aprobó con ojos** («me gusta muchísimo como genera los valles») — profundidad nadable
+  en todo el corredor incluida (≥2.75 m medidos, el nado engancha bien). Preexistente de D125 (el cambio D126 lo
+  REDUJO); NO se «arregló» en silencio a propósito. Decisión de Carlos: (a) consagrarlo como diseño (documentar
+  el mecanismo real y re-nombrar perillas — lo hondo dejaría de ser «bug»), o (b) re-arquitectar la combinación
+  (dedup de segmentos + min duro intra-cadena + UN smin contra el terreno, k menor) y **re-calibrar el look con
+  ojos desde cero** (los valles cambiarían). La trinchera-bajo-lámina empuja hacia (b) o hacia un híbrido.
+- 🟢 **P-A4. AGUA COLGADA en laderas empinadas/borde del dominio.** En tramos donde un río baja un escalón
+  fuerte (p. ej. (1433,−24)), la lámina del segmento MÁS CERCANO queda hasta ~13 m sobre el terreno tallado a
+  5–7 m del eje — agua al borde de un vacío sin derramarse (el perfil del río no tiene «labio» de contención
+  lateral como el lago). Preexistente de D125 («zonas inclinadas: aceptadas»), D126 lo mitigó 1.55 m. Candidatas:
+  labio lateral tipo `basinProfile`, o cascadas/rápidos de P5 que lo conviertan en feature. Verificar con ojos
+  cuánto se NOTA de verdad antes de invertir aquí.
+- 🔴 **P-A6. FPS: presupuesto roto por el agua ancha.** Tras D126.4 (corredor = pie del valle) el HUD marca
+  **34–38 fps con ~870–960 k tris** (antes 60 fps / ~780 k). Sospechosos, por orden: fill-rate/overdraw de la
+  sábana transparente (malla de agua ~2× más ancha), el reflector planar (re-renderiza la escena), y la densidad
+  `RIVER_MESH_STEP = 2.5 m`. Palancas: subir el paso a 3–3.5 m, bajar `across`, aprovechar el colapso de
+  contención (ya recorta), perfilar con `escala render`. Regla doc 22 §10: «un presupuesto roto detiene la
+  feature, no al revés» — esto va ANTES de más pulido de ríos. *(ESTADO tras la campaña S9 de medición con
+  bisector, D127–D136: sesión limpia = SIN agua 60 fps ESTABLES; con agua ~47–50. DESCARTADOS con datos:
+  sombras (~2-3 fps), vegetación (0), post-FX (0), churn de chunks (stream/s 0·0·0), valles/tallado (no es
+  per-frame), reflector del río (~8 fps — Carlos decidió restaurarlo: «agua full»), vértices de la malla
+  (tiles D135 no movieron la aguja). SOSPECHOSO RESTANTE (~13 fps): el COSTO FIJO del material del agua — las
+  copias de framebuffer por frame para la refracción (`viewportSharedTexture`) y la lectura de depth
+  (`viewportDepthTexture`), que se pagan con CUALQUIER agua en pantalla. Verificarlo/atacarlo implica tocar el
+  material (p. ej. río sin refracción, o refracción solo cerca) = SACRIFICIO VISUAL → decisión de Carlos.
+  Palancas vivas sin costo visual: `RIVER_VIEW_DIST` (320 m, D136) y `RIVER_REFLECTION` (off = +8 fps).)*
+- 🟢 **P-A5. Lecho «∝ semiancho» saturado.** `riverBed` da 1.2 m constante para todo el rango real de `half`
+  (2–3): la jerarquía Leopold-Maddock del hondo no engancha (troncos y arroyos tallan igual). Documentado en el
+  código + test-guardián del invariante render=física (D126). Si se quiere que los troncos caven más hondo:
+  subir `RIVER_BED_K` a ≥0.6 (y entonces UNIFICAR el orden de conversión de la lámina — el guardián avisa).
+
 **📝 PENDIENTES DE DOC (mantener la biblia coherente con el código):**
 - **doc 05-combate:** matriz de defensa (salto = evasión posicional de ataques bajos, sin i-frames — D115).
 - **doc 22-arquitectura:** netcode vertical v10 (D115).

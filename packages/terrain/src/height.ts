@@ -21,7 +21,7 @@ import { warpCoords } from './field/domainWarp';
 import { ridged, type RidgedParams } from './field/ridged';
 import { clearingFactor } from './originClearing';
 import { reliefAt } from './biome/relief';
-import { composeLakeTest } from './water';
+import { composeLakeTest, composeRiver } from './water';
 import { DEFAULT_TERRAIN, SUBSEED, type TerrainConfig } from './config';
 import type { Noise2, Vec3, HeightNormal } from './types';
 
@@ -86,7 +86,8 @@ export function heightAt(seed: number, x: number, z: number): number {
  * composición es smoothstep (C1) → `normalAt` sigue continua (sin costura de iluminación).
  */
 export function surfaceHeightAt(seed: number, x: number, z: number): number {
-  return composeLakeTest(seed, x, z, heightAt(seed, x, z));
+  // Agua compuesta: primero las cuencas de LAGO (D116), luego la talla de los RÍOS por drenaje (D124, P4b).
+  return composeRiver(seed, x, z, composeLakeTest(seed, x, z, heightAt(seed, x, z)));
 }
 
 /** Normal del terreno en (x, z) por gradiente analítico (dif. finitas). Escribe en `out` si se pasa. */

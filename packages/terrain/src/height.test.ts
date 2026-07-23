@@ -99,8 +99,10 @@ test('heightAndNormal (sin-alloc) coincide con heightAt/normalAt', () => {
   }
 });
 
-test('surfaceHeightAt == heightAt en S4.1 (S4.2/S4.3 la extienden)', () => {
-  assert.equal(surfaceHeightAt(SEED, 200, -120), heightAt(SEED, 200, -120));
+test('surfaceHeightAt == heightAt en tierra seca (el agua talla surfaceHeightAt, no heightAt)', () => {
+  // (200,-120) YA NO sirve: ahora lo cruza un río por drenaje (D124). Punto seco garantizado: FUERA del dominio
+  // de hidrología (|coord| > 1536) → sin ríos → surfaceHeightAt == heightAt (el golden de relieve queda intacto).
+  assert.equal(surfaceHeightAt(SEED, 2000, 800), heightAt(SEED, 2000, 800));
   assert.ok(EPS_NORMAL > 0);
 });
 

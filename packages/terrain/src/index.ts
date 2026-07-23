@@ -14,6 +14,8 @@ export * from './config';
 export * from './originClearing';
 export * from './height';
 export * from './water';
+export * from './drainage';
+export * from './riverNet';
 export * from './chunk';
 export * from './biome/types';
 export * from './biome/catalog';

@@ -6,16 +6,24 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { waterLevelAt, shoreWarp, LAKE_TEST, LAKE_TEST_2, WATER_KIND } from './water';
+import { waterLevelAt, shoreWarp, LAKE_TEST, LAKE_TEST_2, WATER_KIND, RIVER_WATER_MARGIN } from './water';
+import { RIVER_VALLEY_HALF } from './riverNet';
 import { heightAt, surfaceHeightAt } from './height';
 import { waterBaseAt } from './biome/cells';
 
 const SEED = 1337;
 
-test('waterLevelAt: mundo SECO salvo el lago-test (null casi en todas partes)', () => {
-  assert.equal(waterLevelAt(SEED, 0, 0), null); // el claro
-  assert.equal(waterLevelAt(SEED, 500, 500), null);
-  assert.equal(waterLevelAt(SEED, 200, -120), null); // el punto del golden de surfaceHeightAt: SECO
+test('RIVER_WATER_MARGIN == RIVER_VALLEY_HALF (el corredor de agua ES el pie del valle, D126)', () => {
+  // El literal en water.ts es a PROPÓSITO: leer el binding de riverNet al CARGAR el módulo revienta por TDZ
+  // cuando el ciclo ESM height↔water↔riverNet se evalúa entrando por riverNet (lo hace riverNet.test.ts).
+  // Este guardián mantiene la igualdad sin acoplar la carga. Si cambias una, cambia la otra.
+  assert.equal(RIVER_WATER_MARGIN, RIVER_VALLEY_HALF, 'corredor de agua == semiancho del valle');
+});
+
+test('waterLevelAt: tierra seca donde no hay cuerpo de agua (claro-origen + entre ríos)', () => {
+  assert.equal(waterLevelAt(SEED, 0, 0), null); // el claro-origen (spawn SECO, sin ríos — D124)
+  assert.equal(waterLevelAt(SEED, 500, 500), null); // tierra entre ríos
+  assert.equal(waterLevelAt(SEED, 2000, -600), null); // fuera del dominio de hidrología (|x|>1536) → sin ríos ni lagos
 });
 
 test('lago-test: nadable (≥3 m) en el centro, tipo lago, superficie sobre el fondo tallado', () => {
@@ -39,11 +47,13 @@ test('lago 2 (S5): nadable y en BIOMA DISTINTO → color de agua DISTINTO (D117 
   assert.notEqual(col1, col2, `los 2 lagos deben tener color de agua DISTINTO (bioma distinto): ${col1} == ${col2}`);
 });
 
-test('surfaceHeightAt: tallado SOLO dentro del lago; == heightAt fuera (golden de relieve intacto)', () => {
-  // Fuera del lago el tallado es 0 → surfaceHeightAt == heightAt (así el golden dorado no se toca).
-  assert.equal(surfaceHeightAt(SEED, 200, -120), heightAt(SEED, 200, -120));
-  assert.equal(surfaceHeightAt(SEED, 0, 0), heightAt(SEED, 0, 0));
-  assert.equal(surfaceHeightAt(SEED, 1000, 1000), heightAt(SEED, 1000, 1000));
+test('surfaceHeightAt: tallado SOLO en cuerpos de agua; == heightAt en tierra seca (golden de relieve intacto)', () => {
+  // Lejos de lagos y ríos el tallado es 0 → surfaceHeightAt == heightAt (el agua talla surfaceHeightAt, NUNCA
+  // heightAt → el golden de relieve no se toca). Puntos secos: el claro-origen (sin ríos, D124) y FUERA del
+  // dominio de hidrología (|coord| > RIVER_DOMAIN_HALF=1536 → sin ríos).
+  assert.equal(surfaceHeightAt(SEED, 0, 0), heightAt(SEED, 0, 0)); // claro-origen (spawn seco)
+  assert.equal(surfaceHeightAt(SEED, 2000, 2000), heightAt(SEED, 2000, 2000)); // fuera del dominio
+  assert.equal(surfaceHeightAt(SEED, -2000, 800), heightAt(SEED, -2000, 800)); // fuera del dominio
   // Dentro del lago: surfaceHeightAt < heightAt (terreno bajado para formar la cuenca).
   assert.ok(
     surfaceHeightAt(SEED, LAKE_TEST.cx, LAKE_TEST.cz) < heightAt(SEED, LAKE_TEST.cx, LAKE_TEST.cz),
@@ -146,8 +156,47 @@ test('waterLevelAt: DETERMINISTA — fingerprint dorado bit-exacto (cliente=serv
   const b = fp();
   assert.ok(a.wet > 50, `el lago tiene extensión nadable (${a.wet} muestras con agua)`);
   assert.equal(a.fp, b.fp, 'determinista: dos evaluaciones dan el MISMO fingerprint');
-  // Golden dorado bit-exacto (cuenca contenida de ORILLA ORGÁNICA, S5). Un cambio en la generación del
-  // agua —incluida la config de forma SHORE (amp/freq/oct/gain)— lo rompe a PROPÓSITO: re-medir y re-bendecir.
-  assert.equal(a.fp, 4022.8501037552483, 'fingerprint dorado del lago-test');
-  assert.equal(a.wet, 385, 'extensión dorada del lago-test');
+  // Golden dorado bit-exacto de la caja. La caja es SOLO-LAGO: el río se SUPRIME dentro de la huella del lago
+  // (`riverSuppressed`, hasta la Fase E). Un cambio en la generación del agua —forma SHORE, cuenca, o el fix de
+  // `Math.hypot`→`sqrt` (D125, determinismo C=S)— lo rompe a PROPÓSITO: re-medir y re-bendecir.
+  assert.equal(a.fp, 4013.9868280699593, 'fingerprint dorado del lago-test (re-bendecido D131: brazos nivelados en confluencias)');
+  assert.equal(a.wet, 391, 'extensión dorada del lago-test (lago + río del rincón con fill 1.8, D126.9)');
+});
+
+test('ríos por DRENAJE (D125): existen, son VENAS (no un mar), con cauce, y DETERMINISTAS', () => {
+  // Barrido grueso del dominio del piso: cuenta muestras de RÍO (trazado por `riverNet`) vs tierra, cobertura,
+  // profundidad y fingerprint. Reemplaza al golden del río-por-RUIDO (D124), que daba cuadrados dispersos.
+  const scan = (): { river: number; land: number; maxDepth: number; fp: number } => {
+    let river = 0;
+    let land = 0;
+    let maxDepth = 0;
+    let fp = 0;
+    const STEP = 16;
+    for (let x = -1500; x <= 1500; x += STEP) {
+      for (let z = -1500; z <= 1500; z += STEP) {
+        const w = waterLevelAt(SEED, x, z);
+        if (w && w.kind === WATER_KIND.river) {
+          river++;
+          if (w.depth > maxDepth) maxDepth = w.depth;
+          fp += w.level + w.depth * 7.0 + x * 0.001 + z * 0.0007;
+        } else if (!w) {
+          land++;
+        }
+      }
+    }
+    return { river, land, maxDepth, fp };
+  };
+  const a = scan();
+  const b = scan();
+  const coverage = a.river / (a.river + a.land);
+  console.log(`  · ríos: ${a.river} muestras · cobertura ${(coverage * 100).toFixed(1)}% · prof. máx ${a.maxDepth.toFixed(2)} m`);
+  assert.ok(a.river > 100, `hay una RED de ríos larga en el piso (${a.river} muestras de río)`);
+  assert.ok(coverage < 0.12, `los ríos son VENAS, no un mar (cobertura ${(coverage * 100).toFixed(1)}%)`);
+  // D126.8: la lámina reposa en el piso REAL (+1.2 m de fill) → la profundidad ronda 1.2–2.5 m (los «12 m» de
+  // antes eran el BUG del agua flotando sobre el fondo sobre-tallado, no una feature). Nadable = > 1.1 (umbral).
+  assert.ok(a.maxDepth > 1.1, `los cauces tienen profundidad nadable (máx ${a.maxDepth.toFixed(2)} m)`);
+  assert.equal(a.fp, b.fp, 'DETERMINISTA: dos barridos dan el MISMO fingerprint (cliente=servidor)');
+  // Golden bit-exacto de la generación de ríos por DRENAJE: un cambio en umbral/trazado/suavizado/ancho/tallado lo
+  // rompe a PROPÓSITO (el guardián C=S del río). Alineado con el fingerprint de `riverNet.test.ts`.
+  assert.equal(a.fp, 6139.107467229662, `river fp=${a.fp}`);
 });

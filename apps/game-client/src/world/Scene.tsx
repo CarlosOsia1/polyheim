@@ -13,6 +13,7 @@ import { SPECIES } from './chunks/scatterSpecies';
 import { useWorldSeed } from '../net/useNet';
 import Scatter from './Scatter';
 import Water from './Water';
+import RiverLines from './RiverLines';
 
 /**
  * Scene — contenido de la primera escena de OSIA (S0.2).
@@ -201,8 +202,12 @@ export function Scene() {
 
       <Scatter />
 
-      {/* Superficie del lago-test (S4.3/D116, P2). El vaso lo talló P1 en el terreno. */}
+      {/* Superficie del agua (S4.3/D116): lagos-test + ríos por drenaje. Los valles/cauces los talla
+          `surfaceHeightAt` SIEMPRE (D126: la generación de ríos ES la generación, sin modos). */}
       <Water />
+
+      {/* Verificador de LÍNEAS de río (D126.7, tecla `l`): overlay puro, no toca la generación. */}
+      <RiverLines />
     </group>
   );
 }

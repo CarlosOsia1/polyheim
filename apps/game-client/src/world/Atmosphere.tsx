@@ -40,7 +40,9 @@ const SUN_DIST = 70;
 const MOON_DIST = 70;
 /** Medio-lado del frustum ortográfico de la sombra del sol (m); debe coincidir con shadow-camera-left/right. Se
  *  amplió de 24 a 64 m (D-sombras) para que el scatter cercano (árboles/rocas) proyecte sombra alrededor del
- *  jugador, no solo el claro — por debajo de FADE_START (120 m) para no meter el dither del fade en la sombra. */
+ *  jugador, no solo el claro — por debajo de FADE_START (120 m) para no meter el dither del fade en la sombra.
+ *  D129 probó 48 (menos casters, más nitidez) y D130 lo REVIRTIÓ a 64 por decisión de Carlos con ojos
+ *  («dibujemos las sombras a 64 m alrededor»): el alcance de sombra vale más que ese fps. */
 const SHADOW_ORTHO = 64;
 /** Tamaño del shadow map (px); debe coincidir con shadow-mapSize. Para el snapping a téxel. */
 const SHADOW_MAP_SIZE = 2048;

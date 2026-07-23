@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { seasonAt } from '@polyheim/atmosphere';
 import { subscribePerf, getPerf, type PerfStats } from './perfStore';
 import { worldClock, setTimeOfDay, setPaused, resetClock } from './worldClockRuntime';
@@ -143,7 +143,7 @@ export default function PerfHUD() {
         }
         color={swimDebug.submerged ? C_WARN : C_OK}
       />
-      <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · [ ] hora · p pausa · 0 real · 9 fade</div>
+      <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · [ ] hora · p pausa · 0 real · 9 fade · l líneas río</div>
     </div>
   );
 }
