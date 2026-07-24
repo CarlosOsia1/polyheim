@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { seasonAt } from '@polyheim/atmosphere';
+import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { seasonAt, seasonPeak, CYCLES_PER_YEAR, type SeasonId } from '@polyheim/atmosphere';
 import { subscribePerf, getPerf, type PerfStats } from './perfStore';
-import { worldClock, setTimeOfDay, setPaused, resetClock } from './worldClockRuntime';
+import { worldClock, setTimeOfDay, setPaused, resetClock, setTimeOfYear } from './worldClockRuntime';
 import { biomeTracker } from './biomeTracker';
 import { swimDebug } from './swimDebug';
 import { scatterDebug } from './scatter/scatterDebug';
@@ -21,6 +21,18 @@ function horaDelDia(tod: number): string {
   const hh = Math.floor(min / 60) % 24;
   const mm = min % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/** Orden del año (los ids viven sin tilde: 'otono'). Un "día" = un ciclo día/noche (CYCLE_SECONDS). */
+const SEASON_ORDER: SeasonId[] = ['primavera', 'verano', 'otono', 'invierno'];
+const DAYS_PER_SEASON = CYCLES_PER_YEAR / 4; // 96 días (ciclos) por estación
+
+/** Calendario derivado del timeOfYear: estación actual + día 1..96 dentro de ella + días que faltan. */
+function seasonCalendar(toy: number): { id: SeasonId; day: number; remaining: number } {
+  const t = ((toy % 1) + 1) % 1;
+  const dayOfYear = Math.floor(t * CYCLES_PER_YEAR); // 0..383
+  const day = (dayOfYear % DAYS_PER_SEASON) + 1; // 1..96
+  return { id: seasonAt(t).id, day, remaining: DAYS_PER_SEASON - day };
 }
 
 /**
@@ -45,6 +57,19 @@ function drawCallColor(dc: number): string {
   if (dc > 150) return C_BAD;
   if (dc > 120) return C_WARN;
   return C_OK;
+}
+
+/** Estilo de los chips de estación (DEV): activo = fondo dorado; el panel es click-through salvo estos. */
+function seasonBtn(active: boolean): CSSProperties {
+  return {
+    font: 'inherit',
+    cursor: 'pointer',
+    color: active ? '#0a0907' : '#f5f1e8',
+    background: active ? C_OK : 'transparent',
+    border: '1px solid rgba(203, 184, 154, 0.25)',
+    borderRadius: 5,
+    padding: '1px 6px',
+  };
 }
 
 function Row({ label, value, color = C_OK }: { label: string; value: string; color?: string }) {
@@ -82,6 +107,8 @@ export default function PerfHUD() {
 
   if (!visible) return null;
 
+  const cal = seasonCalendar(worldClock.toy); // estación + día/faltan (se recalcula cada tick del HUD)
+
   return (
     <div
       style={{
@@ -103,7 +130,22 @@ export default function PerfHUD() {
     >
       <div style={{ opacity: 0.65, marginBottom: 6, letterSpacing: 1 }}>PERF · {s.backend}</div>
       <Row label="hora" value={horaDelDia(worldClock.tod)} />
-      <Row label="estación" value={SEASON_LABEL[seasonAt(worldClock.toy).id] ?? '—'} />
+      <Row
+        label="estación"
+        value={`${SEASON_LABEL[cal.id] ?? '—'} · día ${cal.day}/${DAYS_PER_SEASON} · faltan ${cal.remaining}`}
+      />
+      {/* DEV: cambiar de estación al instante (salta al PICO de máxima expresión). `real` = reloj del
+          server. Es LOCAL (visual): la estación no viaja por el cable (D117), solo re-tiñe este cliente. */}
+      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', pointerEvents: 'auto', margin: '1px 0 3px' }}>
+        {SEASON_ORDER.map((id) => (
+          <button key={id} onClick={() => setTimeOfYear(seasonPeak(id))} style={seasonBtn(cal.id === id)}>
+            {SEASON_LABEL[id]}
+          </button>
+        ))}
+        <button onClick={() => resetClock()} style={seasonBtn(false)} title="volver al reloj del server">
+          real
+        </button>
+      </div>
       <Row label="bioma" value={biomeTracker.currentId} />
       <Row label="fps" value={s.fps.toFixed(0)} color={fpsColor(s.fps)} />
       <Row label="draw calls" value={String(s.drawCalls)} color={drawCallColor(s.drawCalls)} />
