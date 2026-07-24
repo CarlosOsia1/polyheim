@@ -153,6 +153,8 @@ export class NetClient {
     jumpBuffer: number;
     jumpHeld: boolean;
     swimming: boolean; // v12 (P3): modo AGUA con histéresis → viene del server, NO se re-deriva
+    stamina: number; // v15 (D28): estamina de dash/sprint, reconciliada como la posición
+    dashT: number; // v16 (D10): segundos restantes del dash, reconciliado (override sin pop)
   } | null = null;
 
   /** Callbacks de voz (los conecta MeshVoice; NetClient sólo transporta, sin lógica WebRTC). */
@@ -176,7 +178,7 @@ export class NetClient {
   /** Inputs enviados aún NO confirmados por el server (se re-aplican en la reconciliación).
    *  `dtMs` guarda el valor EXACTO del cable (D148): el INPUT_BUNDLE re-manda esos mismos bits →
    *  el server integra dtMs/1000 idéntico al replay local (bit a bit, como el INPUT simple). */
-  pending: { seq: number; f: number; r: number; yaw: number; dt: number; dtMs: number; sprint: boolean; jump: boolean }[] = [];
+  pending: { seq: number; f: number; r: number; yaw: number; dt: number; dtMs: number; sprint: boolean; jump: boolean; dash: boolean }[] = [];
   ackSeq = 0; // último seq que el server confirmó haber procesado (del DELTA)
   private resumeToken: string | null = ssGet(SS_TOKEN); // re-adoptar la entidad (sobrevive al reload)
   private epoch = 0; // invalida intentos de conexión en vuelo (StrictMode / carreras async)
@@ -328,7 +330,7 @@ export class NetClient {
         resetAux(); // limpia voz/burbujas de la sesión anterior
         for (const e of msg.entities) {
           if (e.id === msg.selfId)
-            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld, swimming: e.swimming };
+            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld, swimming: e.swimming, stamina: e.stamina, dashT: e.dashT };
           else this.remotes.set(e.id, { handle: e.handle, accentColor: e.accentColor, buffer: [this.seedSample(e)] });
         }
         applyServerAtmosphere(msg.atmosphere.biome, msg.atmosphere.weather); // sync de clima al entrar
@@ -349,7 +351,7 @@ export class NetClient {
         this.observeTick(tMs);
         for (const e of msg.entities) {
           if (e.id === this.selfId) {
-            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld, swimming: e.swimming };
+            this.serverSelf = { x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, y: e.y, vy: e.vy, grounded: e.grounded, airTime: e.airTime, jumpBuffer: e.jumpBuffer, jumpHeld: e.jumpHeld, swimming: e.swimming, stamina: e.stamina, dashT: e.dashT };
             continue;
           }
           let r = this.remotes.get(e.id);
@@ -431,7 +433,7 @@ export class NetClient {
     }
   }
 
-  sendInput(f: number, r: number, yaw: number, dt: number, sprint: boolean, jump = false): void {
+  sendInput(f: number, r: number, yaw: number, dt: number, sprint: boolean, jump = false, dash = false): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.selfId === null) return;
     this.seq++;
     // El server integra `dtMs / 1000`; el replay local debe usar EXACTAMENTE ese mismo valor
@@ -442,7 +444,7 @@ export class NetClient {
     // y replay. Se normaliza AQUÍ una sola vez y se GUARDA y ENVÍA ese valor; el server lo pasa tal cual
     // si cae en rango (solo normaliza fuera de rango, como guard) → ambos hacen sin/cos del MISMO número.
     const yawN = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-    this.pending.push({ seq: this.seq, f, r, yaw: yawN, dt: dtMs / 1000, dtMs, sprint, jump }); // replay de reconciliación
+    this.pending.push({ seq: this.seq, f, r, yaw: yawN, dt: dtMs / 1000, dtMs, sprint, jump, dash }); // replay de reconciliación
     // Cap del backlog: si el server dejó de confirmar (stall), no dejar crecer `pending` sin fin.
     if (this.pending.length > MAX_PENDING) this.pending.splice(0, this.pending.length - MAX_PENDING);
     // Canal de juego (D148): con el datachannel VIVO, el input va en un BUNDLE redundante (los
@@ -453,7 +455,7 @@ export class NetClient {
       const inputs = [];
       for (let i = from; i < this.pending.length; i++) {
         const p = this.pending[i]!;
-        inputs.push({ seq: p.seq, f: p.f, r: p.r, yaw: p.yaw, dtMs: p.dtMs, sprint: p.sprint, jump: p.jump });
+        inputs.push({ seq: p.seq, f: p.f, r: p.r, yaw: p.yaw, dtMs: p.dtMs, sprint: p.sprint, jump: p.jump, dash: p.dash });
       }
       try {
         this.dc.send(encode({ op: C2S.INPUT_BUNDLE, inputs }) as Uint8Array<ArrayBuffer>);
@@ -462,7 +464,7 @@ export class NetClient {
         // canal moribundo: cae al WS de abajo; el onclose del dc lo limpiará
       }
     }
-    this.ws.send(encode({ op: C2S.INPUT, seq: this.seq, f, r, yaw: yawN, dtMs, sprint, jump }));
+    this.ws.send(encode({ op: C2S.INPUT, seq: this.seq, f, r, yaw: yawN, dtMs, sprint, jump, dash }));
   }
 
   /** DEBUG (D152, solo dev): pide al server teletransportar la entidad a (x,z). El server lo ignora en prod. */

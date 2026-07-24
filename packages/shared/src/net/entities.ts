@@ -44,6 +44,10 @@ export type EntityState = {
   /** COMBATE (v14): ms transcurridos desde el inicio de la acción (0 cuando NONE). El server lo avanza
    *  TICK_MS por tick y la entidad vuelve a NONE al superar la duración total (combat/actions.ts). */
   actionElapsedMs: number;
+  /** ESTAMINA (v15, D28): recurso 0–100 de dash/sprint, server-authoritative + reconciliada (viaja como la posición). */
+  stamina: number;
+  /** DASH (v16, D10): segundos restantes del dash (0 = no dasheando), server-authoritative + reconciliado. */
+  dashT: number;
 };
 
 /** Entidad en el hot path (DELTA): SIN handle — el nombre no cambia, no se reenvía cada tick.
@@ -74,4 +78,8 @@ export type DeltaEntity = {
    *  La FASE se deriva con `actionPhaseAt` (resolución en ms, sub-tick) — no viaja. */
   actionKind: number;
   actionElapsedMs: number;
+  /** ESTAMINA (v15, D28): recurso 0–100 de dash/sprint, server-authoritative + reconciliada (viaja como la posición). */
+  stamina: number;
+  /** DASH (v16, D10): segundos restantes del dash (0 = no dasheando), server-authoritative + reconciliado. */
+  dashT: number;
 };

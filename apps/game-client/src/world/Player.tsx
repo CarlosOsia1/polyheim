@@ -11,6 +11,7 @@ import {
   canChainInto,
   nextChainAction,
   DEFAULT_WEAPON,
+  STAMINA_MAX,
   MAX_INPUT_DT_S,
   WORLD_OBSTACLES,
   WORLD_RADIUS,
@@ -35,6 +36,7 @@ import { localPlayer } from './localPlayer';
 import { swimDebug } from './swimDebug';
 import AvatarMesh from './AvatarMesh';
 import SwordTrail from './SwordTrail';
+import { combatHud } from './CombatHUD';
 
 /**
  * Player — el avatar local de OSIA (S0.3 + S0.5).
@@ -48,7 +50,7 @@ import SwordTrail from './SwordTrail';
  * mismo `sampler` de altura ligado a `worldSeed`) que el server → predicción 2.5D casi sin error.
  */
 
-export type Controls = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump';
+export type Controls = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'dash';
 
 /** El modo god (vuelo creativo, herramienta de DEV): solo se honra en dev o con
  *  VITE_DEBUG_HUD=1. En producción, aunque quedara persistido, se ignora. El zoom
@@ -112,18 +114,18 @@ export default function Player() {
   // Estado cinemático reconciliado (server + replay). Con locomoción con peso (M1) el replay parte
   // de la MISMA posición Y velocidad autoritativas; en modo local, la velocidad persiste entre frames.
   // v10 (D115): + eje VERTICAL (y/vy/grounded/coyote/buffer) para predecir el salto igual que el server.
-  const recon = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false }).current;
+  const recon = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, stamina: STAMINA_MAX, dashT: 0 }).current;
   // Animación procedural (M3): partes del cuerpo + estado de la marcha (sin alloc por frame).
   const parts = useRef<AvatarParts>({ outer: null, body: null, cloak: null, spark: null, weapon: null });
   const motion = useRef(createAvatarMotionState()).current;
   // Acción de combate PREDICHA (F2·A, D154/D155): kind + ms transcurridos + estado de CADENA (posición
   // del próximo golpe + deadline de persistencia). Se predice LOCAL para feedback INMEDIATO (como el
   // movimiento); el server la resuelve autoritativo con la MISMA lógica pura (canChainInto/nextChainAction).
-  const action = useRef({ kind: ActionKind.NONE as number, elapsedMs: 0, chainPos: 0, chainDeadline: 0, lastAttack: 0 }).current;
+  const action = useRef({ kind: ActionKind.NONE as number, elapsedMs: 0, chainPos: 0, chainDeadline: 0, lastAttack: 0, lastHeavy: 0 }).current;
   // Input a tasa fija (M4): dt acumulado aún no enviado + preview local de ese tramo.
   const sendAccum = useRef(0);
-  const preview = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false }).current;
-  const inputScratch = useRef({ f: 0, r: 0, yaw: 0, sprint: false, jump: false }).current; // §7: sin literales por frame
+  const preview = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, stamina: STAMINA_MAX, dashT: 0 }).current;
+  const inputScratch = useRef({ f: 0, r: 0, yaw: 0, sprint: false, jump: false, dash: false }).current; // §7: sin literales por frame
   // Cámara con oclusión (M4): rayo mirada→cámara y distancia suavizada.
   const camRay = useRef(new THREE.Vector3()).current;
   const camDist = useRef(CAM_DIST);
@@ -136,6 +138,9 @@ export default function Player() {
   // Salto (v10): flanco de Espacio latido hasta el próximo envío + estado previo de la tecla (para el edge).
   const jumpQueued = useRef(false);
   const prevJumpKey = useRef(false);
+  // Dash (v16, D10): flanco de la tecla de dash (Q) latido hasta el próximo envío + estado previo (para el edge).
+  const dashQueued = useRef(false);
+  const prevDashKey = useRef(false);
   // Zoom estilo OptiFine (tecla C, NATIVO): FOV base del canvas + sensibilidad escalada al hacer zoom.
   const zoomHeld = useRef(false);
   const zoomAmt = useRef(0); // 0..1 suavizado: gobierna FOV, adelanto de cámara y ocultado del avatar
@@ -168,29 +173,59 @@ export default function Player() {
     };
   }, [dom]);
 
-  // COMBATE (F2·A, D154/D155): clic izquierdo = ataque de la CADENA ligera (L1→L2→L3). El PRIMER clic
-  // solo CAPTURA el pointer lock (aún no bloqueado) → no ataca; ya bloqueado, cada clic avanza la cadena.
-  // Se acepta si está libre O cancelando el recovery (canChainInto, espejo del server); la posición
-  // persiste CHAIN_WINDOW_MS. Silenciado por chat/menú. Predicción LOCAL inmediata + envío.
+  // COMBATE (F2·A, D154/D155/D156): clic IZQUIERDO = cadena ligera (L1→L4) · clic DERECHO = FUERTE
+  // (overhead, con CD propio). El PRIMER clic solo CAPTURA el pointer lock (no ataca); ya bloqueado, cada
+  // clic ataca. Se acepta si está libre O cancelando el recovery (canChainInto, espejo del server).
+  // Silenciado por chat/menú. Predicción LOCAL inmediata + envío. El menú contextual del clic derecho se
+  // suprime (el clic derecho ES un golpe).
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return; // solo botón izquierdo
+      const btn = e.button === 0 ? 0 : e.button === 2 ? 1 : -1; // izq = ligero · der = fuerte
+      if (btn < 0) return;
       if (document.pointerLockElement !== dom) return; // el clic que captura el lock no ataca
       if (isChatTyping() || isMenuOpen()) return;
       const now = performance.now();
       if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return; // cooldown mínimo entre golpes
       if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
-      if (now > action.chainDeadline) action.chainPos = 0; // expiró la persistencia → reinicia en el 1.º
-      const { kind, nextPos } = nextChainAction(DEFAULT_WEAPON, action.chainPos);
-      action.kind = kind;
+      if (btn === 1) {
+        const cd = DEFAULT_WEAPON.attacks[ActionKind.HEAVY]?.cooldownMs ?? 0;
+        if (now - action.lastHeavy < cd) return; // fuerte en cooldown
+        action.kind = ActionKind.HEAVY;
+        action.lastHeavy = now;
+      } else {
+        if (now > action.chainDeadline) action.chainPos = 0; // expiró la persistencia → reinicia en el 1.º
+        const { kind, nextPos } = nextChainAction(DEFAULT_WEAPON, action.chainPos);
+        action.kind = kind;
+        action.chainPos = nextPos;
+        action.chainDeadline = now + DEFAULT_WEAPON.chainWindowMs;
+      }
       action.elapsedMs = 0;
-      action.chainPos = nextPos;
-      action.chainDeadline = now + DEFAULT_WEAPON.chainWindowMs;
       action.lastAttack = now;
-      net.sendAttack(0); // el server valida y decide la acción (G1/D103)
+      net.sendAttack(btn); // el server valida y decide la acción (G1/D103)
+    };
+    const onContextMenu = (e: Event) => e.preventDefault(); // el clic derecho ataca, no abre el menú
+    // PARRY «Juicio» (D27) — tecla F (binding PROVISIONAL, P-C13 abierta). Verbo DEFENSIVO: no toca la
+    // cadena, 0 estamina, COMPROMETIDO (whiff = 600 ms vulnerable). Conectar-en-red (favor-defensor) = F2·B.
+    const onParryKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyF' || e.repeat) return; // solo el flanco (sin auto-repeat)
+      if (document.pointerLockElement !== dom) return; // solo mientras se juega (locked)
+      if (isChatTyping() || isMenuOpen()) return;
+      const now = performance.now();
+      if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return;
+      if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
+      action.kind = ActionKind.PARRY;
+      action.elapsedMs = 0;
+      action.lastAttack = now;
+      net.sendAttack(2); // botón 2 = parry (el server valida y decide, G1/D103)
     };
     dom.addEventListener('mousedown', onMouseDown);
-    return () => dom.removeEventListener('mousedown', onMouseDown);
+    dom.addEventListener('contextmenu', onContextMenu);
+    window.addEventListener('keydown', onParryKey);
+    return () => {
+      dom.removeEventListener('mousedown', onMouseDown);
+      dom.removeEventListener('contextmenu', onContextMenu);
+      window.removeEventListener('keydown', onParryKey);
+    };
   }, [dom, net, action]);
 
   // Teclas NATIVAS extra: C = zoom (mantener, estilo OptiFine); Espacio×2 = volar (solo en modo god).
@@ -286,12 +321,22 @@ export default function Player() {
     const jumpKeyDown = !inputLocked && !god && k.jump === true;
     if (jumpKeyDown && !prevJumpKey.current) jumpQueued.current = true;
     prevJumpKey.current = jumpKeyDown;
+    // Dash (v16, D10): flanco de la tecla de dash (Q), latido hasta el próximo envío (como el salto). En god no dashea.
+    const dashKeyDown = !inputLocked && !god && k.dash === true;
+    if (dashKeyDown && !prevDashKey.current) dashQueued.current = true;
+    prevDashKey.current = dashKeyDown;
 
     // Heading objetivo del cuerpo: hacia donde se mueve (el giro con damping lo aplica M3 abajo).
     let targetHeading: number | null = null;
     if (moving) {
       move.set(0, 0, 0).addScaledVector(fwd, f).addScaledVector(right, r).normalize();
       targetHeading = Math.atan2(move.x, move.z);
+    } else if ((preview.dashT ?? 0) > 0 && Math.hypot(preview.vx, preview.vz) > 0.5) {
+      // Dasheando SIN dirección: el avatar debe MIRAR hacia donde dashea (la velocidad del dash). (Carlos, S11)
+      targetHeading = Math.atan2(preview.vx, preview.vz);
+    } else if (dashQueued.current) {
+      // Frame de arranque del dash sin input: aún no hay velocidad → encara el frente de la cámara (= dirección del dash).
+      targetHeading = Math.atan2(-Math.sin(yaw.current), -Math.cos(yaw.current));
     }
 
     // --- INPUT a tasa fija COALESCIDA (M4) → NetClient lo guarda en `pending` ---
@@ -304,8 +349,9 @@ export default function Player() {
       // servidor sigue tu posición y los demás jugadores te ven caminar.
       if (isFlying) net.sendInput(0, 0, yaw.current, sendAccum.current, false);
       else {
-        net.sendInput(f, r, yaw.current, sendAccum.current, sprint, jumpQueued.current);
+        net.sendInput(f, r, yaw.current, sendAccum.current, sprint, jumpQueued.current, dashQueued.current);
         jumpQueued.current = false; // el flanco de salto se consume al enviarlo (una pulsación = un salto)
+        dashQueued.current = false; // el flanco de dash se consume al enviarlo (una pulsación = un dash)
       }
       sendAccum.current = 0;
     }
@@ -347,6 +393,7 @@ export default function Player() {
         inputScratch.yaw = yaw.current;
         inputScratch.sprint = sprint;
         inputScratch.jump = false; // en god-walk no se salta (la altura se re-pega al relieve abajo)
+        inputScratch.dash = false; // ni se dashea en god
         // SIN agua a propósito: god-walk es noclip de DEV y re-pega la `y` al relieve justo debajo — pasarle el
         // sampler dejaría `swimming=true` con la altura pisada (estado incoherente). El nado vive en la predicción real.
         applyMovement(local, inputScratch, dt, obstaclesAround(net.worldSeed, local.x, local.z), sampler);
@@ -381,6 +428,8 @@ export default function Player() {
         recon.jumpBuffer = ss.jumpBuffer;
         recon.jumpHeld = ss.jumpHeld;
         recon.swimming = ss.swimming; // v12: se SIEMBRA del ancla (lleva histéresis: re-derivarla divergiría)
+        recon.stamina = ss.stamina; // v15: estamina reconciliada del ancla (como la posición)
+        recon.dashT = ss.dashT; // v16: dash reconciliado del ancla (override sin pop)
         for (const inp of net.pending) applyMovement(recon, inp, inp.dt, obstaclesAround(net.worldSeed, recon.x, recon.z), sampler, water);
         // Preview del tramo coalescido AÚN no enviado (M4): continuidad exacta — al enviarse, ese
         // mismo dt entra a `pending` y el preview se vuelve replay. Render de 120/144 Hz suave.
@@ -395,12 +444,15 @@ export default function Player() {
         preview.airTime = recon.airTime;
         preview.jumpBuffer = recon.jumpBuffer;
         preview.jumpHeld = recon.jumpHeld;
+        preview.stamina = recon.stamina;
+        preview.dashT = recon.dashT;
         if (sendAccum.current > 0) {
           inputScratch.f = f;
           inputScratch.r = r;
           inputScratch.yaw = yaw.current;
           inputScratch.sprint = sprint;
           inputScratch.jump = jumpQueued.current; // el flanco aún no enviado se predice YA (salto inmediato)
+          inputScratch.dash = dashQueued.current; // el dash aún no enviado se predice YA (dash inmediato)
           // ⚠️ El `water` va SÍ O SÍ aquí: este paso es el que produce la `y` RENDERIZADA (`absY = preview.y`).
           // Sin él, el preview corre la rama SUELO/AIRE (gravedad / pegado al lecho) sobre un estado que venía
           // NADANDO → cada frame hundía al jugador y el recon lo devolvía a la línea = el avatar «brincando».
@@ -433,6 +485,7 @@ export default function Player() {
         inputScratch.yaw = yaw.current;
         inputScratch.sprint = sprint;
         inputScratch.jump = false;
+        inputScratch.dash = false;
         applyMovement(recon, inputScratch, dt, obstaclesAround(net.worldSeed, recon.x, recon.z), sampler);
         absX = recon.x;
         absZ = recon.z;
@@ -450,6 +503,8 @@ export default function Player() {
     swimDebug.swimming = preview.swimming === true;
     swimDebug.playerY = absY;
     swimDebug.waterY = waterLevelAt(net.worldSeed, absX, absZ)?.level ?? NaN;
+    // HUD de combate (F2·A, D28): estamina PREDICHA local (la sim la drena/regenera; reconciliada del ancla).
+    combatHud.stamina = preview.stamina ?? STAMINA_MAX;
 
     g.position.set(absX, absY, absZ);
 

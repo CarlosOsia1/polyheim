@@ -17,7 +17,7 @@ export type AtmosphereState = { biome: string; weather: WeatherState };
 
 // ---- Cliente → Servidor ----
 export type HelloMsg = { op: typeof C2S.HELLO; ticket: string; protocol: number; resumeToken?: string };
-export type InputMsg = { op: typeof C2S.INPUT; seq: number; f: number; r: number; yaw: number; dtMs: number; sprint: boolean; jump: boolean };
+export type InputMsg = { op: typeof C2S.INPUT; seq: number; f: number; r: number; yaw: number; dtMs: number; sprint: boolean; jump: boolean; dash: boolean };
 export type PingMsg = { op: typeof C2S.PING; t: number };
 export type ChatSendMsg = { op: typeof C2S.CHAT_SEND; text: string };
 export type ByeMsg = { op: typeof C2S.BYE };
@@ -27,7 +27,7 @@ export type VoiceSignalMsg = { op: typeof C2S.VOICE_SIGNAL; dstId: EntityId; kin
 export type VoiceStateMsg = { op: typeof C2S.VOICE_STATE; flags: number };
 
 /** Un input dentro del BUNDLE redundante (D148): el cuerpo del INPUT sin el opcode. */
-export type BundledInput = { seq: number; f: number; r: number; yaw: number; dtMs: number; sprint: boolean; jump: boolean };
+export type BundledInput = { seq: number; f: number; r: number; yaw: number; dtMs: number; sprint: boolean; jump: boolean; dash: boolean };
 /** Ráfaga redundante de inputs para el canal NO-CONFIABLE (D148): los últimos N pendientes por
  *  frame — si un datagrama se pierde, el siguiente re-trae esos seqs y el server dedupa (O(1)). */
 export type InputBundleMsg = { op: typeof C2S.INPUT_BUNDLE; inputs: BundledInput[] };

@@ -87,7 +87,7 @@ async function main(): Promise<void> {
 
   // 2) INPUT mueve la entidad (autoritativo)
   for (let i = 0; i < 16; i++) {
-    a.ws.send(encode({ op: C2S.INPUT, seq: i + 1, f: 1, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: false }));
+    a.ws.send(encode({ op: C2S.INPUT, seq: i + 1, f: 1, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: false, dash: false }));
     await sleep(50);
   }
   await sleep(150);
@@ -98,9 +98,9 @@ async function main(): Promise<void> {
   // 2.5) SALTO (v10, D115): un INPUT con jump eleva la `y` autoritativa y luego aterriza (grounded).
   const groundedY = me?.y ?? 0;
   let peakY = groundedY;
-  a.ws.send(encode({ op: C2S.INPUT, seq: 100, f: 0, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: true }));
+  a.ws.send(encode({ op: C2S.INPUT, seq: 100, f: 0, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: true, dash: false }));
   for (let i = 0; i < 14; i++) {
-    a.ws.send(encode({ op: C2S.INPUT, seq: 101 + i, f: 0, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: false }));
+    a.ws.send(encode({ op: C2S.INPUT, seq: 101 + i, f: 0, r: 0, yaw: 0, dtMs: 50, sprint: false, jump: false, dash: false }));
     await sleep(50);
     const s = findSelf(a.events, a.selfId);
     if (s) peakY = Math.max(peakY, s.y);

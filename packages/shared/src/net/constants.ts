@@ -3,7 +3,7 @@
  * Cliente y servidor DEBEN usar estas mismas para que la simulación coincida.
  */
 
-export const PROTOCOL_VERSION = 14; // +14 (F2·A, D154): COMBATE — C2S ATTACK (evento discreto: el cliente PIDE atacar, el server decide la acción y su timing, G1) + estado de ACCIÓN en EntityState/DeltaEntity (`actionKind` u8 + `actionElapsedMs` u16): la máquina de acción de la Espada (combat/actions.ts) resuelve la FASE en ms (sub-tick, puente 60fps↔20Hz). +13 (D148): canal de juego WebRTC — C2S/S2C RTC_SIGNAL (signaling tunelizado por WS) + C2S INPUT_BUNDLE (inputs redundantes para el datachannel no-confiable; el server dedupa por seq). El hot path cae a WS solo si el datachannel no levanta. +12: NADO (D46/D116 P3) — `swimming` viaja en el bit2 de los FLAGS que ya existían (CERO bytes extra); DEBE viajar porque lleva HISTÉRESIS (es memoria, no derivación: re-derivarlo divergiría en la orilla). +11: la GRACIA del salto (airTime coyote + jumpBuffer + jumpHeld) viaja en EntityState/DeltaEntity → la reconciliación la siembra del ancla (sin pop, D115 P4). +10: salto/gravedad — INPUT lleva bit de salto; y/vy/grounded. +9: sprint (Ctrl, F4).
+export const PROTOCOL_VERSION = 16; // +16 (F2·A, D10): DASH «Paso del Cazador» — bit `dash` en el INPUT (edge, como el salto) + `dashT` (u16 ms restantes) en EntityState/DeltaEntity: burst de movimiento de 4 m en 0.45 s que cuesta DASH_COST de estamina; en la sim compartida (determinista, predicho+reconciliado). +15 (F2·A, D28): ESTAMINA — `stamina` (u8 0–100) en EntityState/DeltaEntity, server-authoritative + reconciliada (recurso de dash/sprint; el sprint la drena, regenera al soltar). +14 (F2·A, D154): COMBATE — C2S ATTACK (evento discreto: el cliente PIDE atacar, el server decide la acción y su timing, G1) + estado de ACCIÓN en EntityState/DeltaEntity (`actionKind` u8 + `actionElapsedMs` u16): la máquina de acción de la Espada (combat/actions.ts) resuelve la FASE en ms (sub-tick, puente 60fps↔20Hz). +13 (D148): canal de juego WebRTC — C2S/S2C RTC_SIGNAL (signaling tunelizado por WS) + C2S INPUT_BUNDLE (inputs redundantes para el datachannel no-confiable; el server dedupa por seq). El hot path cae a WS solo si el datachannel no levanta. +12: NADO (D46/D116 P3) — `swimming` viaja en el bit2 de los FLAGS que ya existían (CERO bytes extra); DEBE viajar porque lleva HISTÉRESIS (es memoria, no derivación: re-derivarlo divergiría en la orilla). +11: la GRACIA del salto (airTime coyote + jumpBuffer + jumpHeld) viaja en EntityState/DeltaEntity → la reconciliación la siembra del ancla (sin pop, D115 P4). +10: salto/gravedad — INPUT lleva bit de salto; y/vy/grounded. +9: sprint (Ctrl, F4).
 
 /**
  * Versión del CONTRATO de atmósfera (clima/bioma difundido por el server), INDEPENDIENTE de
@@ -43,6 +43,23 @@ export const MOVE_STOP_EPS = 0.02; // m/s
  * (WoW 7, Valheim 7→8.75) sin llegar a velocidad de atleta olímpico con un sprint sin stamina.
  */
 export const SPRINT_MULTIPLIER = 1.5;
+/**
+ * ── ESTAMINA (D28, F2·A). Recurso defensivo: gobierna el dash y el sprint. Pool PLANO de 100 (el nivel
+ *    NO la sube). El SPRINT la drena (SPRINT_DRAIN/s) y no puedes esprintar a 0; al soltar, regenera
+ *    (STAMINA_REGEN/s). El DASH cuesta DASH_COST (se implementa aparte). Vive en la sim compartida
+ *    (determinista cliente=servidor) y VIAJA por el cable (reconciliada como la posición). El retraso de
+ *    regen de 0.8 s (D28) se difiere: por ahora regenera al soltar. */
+export const STAMINA_MAX = 100;
+export const STAMINA_REGEN = 8; // /s (al no esprintar). S11 (Carlos): −60% (20→8) — regeneraba muy rápido.
+export const SPRINT_DRAIN = 5; // /s (esprintando y avanzando). D28 actualizada (S11, Carlos): drena SIEMPRE (ya no «gratis fuera de combate»), a la mitad del valor previo (10→5).
+export const DASH_COST = 40; // estamina por dash (D28; S11 Carlos: 25→40)
+/**
+ * ── DASH «Paso del Cazador» (D10, F2·A). Esquiva/movilidad: burst en una dirección fijada, en tierra,
+ *    que cuesta DASH_COST de estamina. ~5 m en 0.25 s (S11 Carlos, velocidad ≫ sprint). Los i-frames
+ *    (f4–f15) se difieren a F2·B (sin daño aún). Como el salto: un bit `dash` (edge) en el INPUT arranca
+ *    el dash en la sim compartida; `dashT` (tiempo restante) viaja para reconciliar sin pop. */
+export const DASH_SPEED = 40; // m/s (≈ 5 m en DASH_DURATION_S)
+export const DASH_DURATION_S = 0.1; // s
 /**
  * Radio del claro-origen (Fase 0). NO es el límite del mundo: solo lo usa `safeSpawn`/`isSpawnClear`
  * para elegir puntos de aparición DENTRO del claro (el mundo real es MUCHO mayor, ver WORLD_RADIUS).

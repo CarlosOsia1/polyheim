@@ -63,6 +63,7 @@ export default function WorldCanvas() {
       { name: 'right', keys: ['ArrowRight', 'KeyD'] },
       { name: 'sprint', keys: ['ShiftLeft', 'ShiftRight'] }, // sprint (Shift; Ctrl+W cerraba la pestaña) (F4)
       { name: 'jump', keys: ['Space'] }, // subir al VOLAR en modo god (creativo, panel de TEST)
+      { name: 'dash', keys: ['KeyQ'] }, // dash «Paso del Cazador» (D10, F2·A) — provisional/rebindable (P-C13)
     ],
     [],
   );

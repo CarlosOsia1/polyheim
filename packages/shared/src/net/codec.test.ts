@@ -39,9 +39,9 @@ test('round-trip HELLO', () => {
 });
 
 test('round-trip INPUT (bits de sprint y salto, v10)', () => {
-  const msg: InputMsg = { op: C2S.INPUT, seq: 42, f: 1, r: -1, yaw: 0.7, dtMs: 16, sprint: true, jump: true };
+  const msg: InputMsg = { op: C2S.INPUT, seq: 42, f: 1, r: -1, yaw: 0.7, dtMs: 16, sprint: true, jump: true, dash: true };
   assert.deepEqual(decode(encode(msg)), msg);
-  const walk: InputMsg = { op: C2S.INPUT, seq: 43, f: 1, r: 0, yaw: 0.1, dtMs: 16, sprint: false, jump: false };
+  const walk: InputMsg = { op: C2S.INPUT, seq: 43, f: 1, r: 0, yaw: 0.1, dtMs: 16, sprint: false, jump: false, dash: false };
   assert.deepEqual(decode(encode(walk)), walk);
 });
 
@@ -49,8 +49,8 @@ test('round-trip INPUT_BUNDLE (D148: ráfaga redundante del canal no-confiable)'
   const msg = {
     op: C2S.INPUT_BUNDLE,
     inputs: [
-      { seq: 10, f: 1, r: 0, yaw: 0.5, dtMs: 16.6, sprint: false, jump: false },
-      { seq: 11, f: 1, r: -1, yaw: 0.6, dtMs: 16.7, sprint: true, jump: true },
+      { seq: 10, f: 1, r: 0, yaw: 0.5, dtMs: 16.6, sprint: false, jump: false, dash: false },
+      { seq: 11, f: 1, r: -1, yaw: 0.6, dtMs: 16.7, sprint: true, jump: true, dash: true },
     ],
   };
   assert.deepEqual(decode(encode(msg)), msg);
@@ -58,7 +58,7 @@ test('round-trip INPUT_BUNDLE (D148: ráfaga redundante del canal no-confiable)'
   const empty = { op: C2S.INPUT_BUNDLE, inputs: [] };
   assert.deepEqual(decode(encode(empty)), empty);
   // Un dtMs no finito envenena la sim → frame entero rechazado (misma regla que INPUT).
-  const poison = { op: C2S.INPUT_BUNDLE, inputs: [{ seq: 12, f: 1, r: 0, yaw: NaN, dtMs: 16, sprint: false, jump: false }] };
+  const poison = { op: C2S.INPUT_BUNDLE, inputs: [{ seq: 12, f: 1, r: 0, yaw: NaN, dtMs: 16, sprint: false, jump: false, dash: false }] };
   assert.equal(decode(encode(poison)), null);
 });
 
@@ -96,7 +96,7 @@ test('round-trip WELCOME y DELTA con entidades', () => {
     tickHz: 20,
     worldSeed: 1337,
     entities: [
-      { id: asEntityId(1), handle: 'carlos', accentColor: '#CBB89A', x: 0, z: 6, yaw: 0, vx: 0, vz: -1.25, y: 12.5, vy: 3.25, grounded: false, airTime: 0.05, jumpBuffer: Infinity, jumpHeld: true, swimming: true, actionKind: 1, actionElapsedMs: 250 },
+      { id: asEntityId(1), handle: 'carlos', accentColor: '#CBB89A', x: 0, z: 6, yaw: 0, vx: 0, vz: -1.25, y: 12.5, vy: 3.25, grounded: false, airTime: 0.05, jumpBuffer: Infinity, jumpHeld: true, swimming: true, actionKind: 1, actionElapsedMs: 250, stamina: 80, dashT: 0.09 },
     ],
     atmosphere: { biome: 'bosque-celeste', weather: { kind: 'despejado', intensity: 0 } },
     serverTime: 1_700_000_000_000,
@@ -108,7 +108,7 @@ test('round-trip WELCOME y DELTA con entidades', () => {
     op: S2C.DELTA,
     tick: 100,
     ackSeq: 42,
-    entities: [{ id: asEntityId(1), x: 1.2, z: 5.5, yaw: 0.3, vx: 4.4, vz: -0.75, y: 1.875, vy: -6.5, grounded: false, airTime: 0.12, jumpBuffer: 0.04, jumpHeld: false, swimming: false, actionKind: 0, actionElapsedMs: 0 }],
+    entities: [{ id: asEntityId(1), x: 1.2, z: 5.5, yaw: 0.3, vx: 4.4, vz: -0.75, y: 1.875, vy: -6.5, grounded: false, airTime: 0.12, jumpBuffer: 0.04, jumpHeld: false, swimming: false, actionKind: 0, actionElapsedMs: 0, stamina: 55, dashT: 0.2 }],
   };
   assert.deepEqual(decode(encode(delta)), delta);
 });
@@ -171,6 +171,8 @@ test('round-trip ENTITY_JOIN / ENTITY_LEAVE / BYE', () => {
       swimming: false,
       actionKind: 0,
       actionElapsedMs: 0,
+      stamina: 100,
+      dashT: 0,
     },
   };
   assert.deepEqual(decode(encode(join)), join);
@@ -247,17 +249,17 @@ test('decode INPUT rechaza f64 no finitos en yaw/dtMs (anti-griefing NaN)', () =
     [0.5, Number.NaN],
     [0.5, Number.NEGATIVE_INFINITY],
   ] as const) {
-    const raw = encode({ op: C2S.INPUT, seq: 1, f: 1, r: 0, yaw, dtMs, sprint: false, jump: false });
+    const raw = encode({ op: C2S.INPUT, seq: 1, f: 1, r: 0, yaw, dtMs, sprint: false, jump: false, dash: false });
     assert.equal(decode(raw), null, `INPUT yaw=${yaw} dtMs=${dtMs} debe rechazarse`);
   }
   // El caso sano sigue pasando (no rompimos el camino feliz).
-  const ok: InputMsg = { op: C2S.INPUT, seq: 1, f: 1, r: 0, yaw: 0.5, dtMs: 16, sprint: false, jump: false };
+  const ok: InputMsg = { op: C2S.INPUT, seq: 1, f: 1, r: 0, yaw: 0.5, dtMs: 16, sprint: false, jump: false, dash: false };
   assert.deepEqual(decode(encode(ok)), ok);
 });
 
 test('decode rechaza frames truncados / con prefijo mentiroso (bounds-check)', () => {
   // INPUT completo, truncado a la mitad → null (no acepta datos corruptos).
-  const full = encode({ op: C2S.INPUT, seq: 1, f: 1, r: 0, yaw: 0, dtMs: 16, sprint: false, jump: false });
+  const full = encode({ op: C2S.INPUT, seq: 1, f: 1, r: 0, yaw: 0, dtMs: 16, sprint: false, jump: false, dash: false });
   assert.equal(decode(full.subarray(0, full.byteLength - 5)), null);
 
   // CHAT_SEND con prefijo de longitud u16 = 9999 pero SIN payload → null.

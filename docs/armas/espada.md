@@ -63,21 +63,24 @@ Filosangre se siente bien, el combate de Polyheim funciona. Perdona al masher (p
   hit-flinch durante su startup **no gasta CD**; la ulti interrumpida en activación
   recibe CD de gracia de 5 s (super-armor de activación: candidata P-C7).
 
-**Coreografía de los cortes (dirección/arco — D155, research D114 en
-`../research/f2-espada-choreography.md`):** cada golpe ALTERNA la dirección y encadena
-por momentum (figura-de-8), como en los movesets de referencia (Souls/Monster Hunter +
-animadores AAA Cooper/Colin); repetir la dirección se lee mal.
-- **Ligero 1 — HORIZONTAL** (der→izq): windup mínimo, a la altura del pecho.
-- **Ligero 2 — HORIZONTAL INVERSO** (izq→der): el fin de L1 arma la anticipación de L2.
-- **Ligero 3 (remate) — DIAGONAL descendente** (alto-der → bajo-izq): rompe la
-  horizontalidad, con más windup y follow-through (el remate «pesa»).
-- **Fuerte (tap/cargado) — OVERHEAD vertical**: el «espadón cae de arriba», el veredicto
-  (ya en §1/§2); dirección distinta de toda la cadena de slashes.
+**Coreografía de los cortes (dirección/arco — D155→D156, research D114 en
+`../research/f2-espada-choreography.md`; ✅ confirmada por ojos y commiteada):** cada golpe
+ALTERNA la dirección y encadena por momentum, como en los movesets de referencia
+(Souls/Monster Hunter + animadores AAA Cooper/Colin). La cadena ligera es de **4 golpes** (D156):
+- **Ligero 1 — HORIZONTAL** izq→der (termina a la derecha, se mantiene ahí — no vuelve al centro).
+- **Ligero 2 — HORIZONTAL ESPEJO** der→izq (empieza donde terminó L1; sin movimiento inicial).
+- **Ligero 3 — DIAGONAL ASCENDENTE** abajo-izquierda → arriba-derecha.
+- **Ligero 4 — DIAGONAL ASCENDENTE ESPEJO** abajo-derecha → arriba-izquierda.
+- **Fuerte (tap/cargado) — OVERHEAD vertical**: el «espadón cae de arriba», el veredicto (§1/§2);
+  dirección distinta de la cadena. *(Se descartó «fuerte = estocada de duelista»: cambiaba su
+  identidad y el lunge tocaba netcode/PvP; anotada por si se reabre.)*
 
-Implementado provisional en el cliente (`avatarCombat.ts` — placeholder sin rig; valores
-eulerianos BASE a afinar con los OJOS de Carlos, D120). *(Se descartó la variante «fuerte =
-estocada/thrust de duelista» —era la recomendación textbook del research— porque cambiaba
-la identidad del fuerte y el lunge tocaba netcode/PvP; anotada por si se reabre.)*
+**Motion:** pivote en el HOMBRO (arco amplio, no «cachetada») + estela de slash; cada golpe va
+origen→destino y se mantiene en el destino (interpolado en yaw/pitch). Cableado visual en
+`avatarCombat.ts`. Los **PARÁMETROS del arma** (frame-data, daño=coef, alcance=reach, cadena,
+cooldown) viven en `packages/shared/src/combat/weapons.ts` (`WeaponDef` FILOSANGRE) — crear otra
+espada = copiar y cambiar números. **⚠️ La cadena pasó de 3 a 4 golpes → el balance §10 (3 golpes,
+L3 remate 100 %) hay que RECALIBRARLO** (números v0.4 = base). Valores a afinar con OJOS (D120).
 
 ## 3. Pasiva — «Acecho» (adapta la pasiva de la fuente, sin el salto)
 

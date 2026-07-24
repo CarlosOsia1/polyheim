@@ -13,6 +13,7 @@ import {
   canChainInto,
   nextChainAction,
   DEFAULT_WEAPON,
+  STAMINA_MAX,
   INSTANCE_CAPACITY,
   AOI_ENTER_M,
   AOI_EXIT_M,
@@ -35,7 +36,7 @@ import { treeCollidersNearInto } from '@polyheim/terrain';
 
 /** Input encolado del cliente (con su propio dt) — el tick los drena en orden de seq. `sprint`
  *  opcional (ausente = caminar) como en MoveInput; el handler siempre lo fija desde el INPUT. */
-export type QueuedInput = { seq: number; f: number; r: number; yaw: number; dt: number; sprint?: boolean; jump?: boolean };
+export type QueuedInput = { seq: number; f: number; r: number; yaw: number; dt: number; sprint?: boolean; jump?: boolean; dash?: boolean };
 
 export type EntityRuntime = {
   state: EntityState;
@@ -65,6 +66,8 @@ export type EntityRuntime = {
   weapon: WeaponDef;
   /** simTime (ms) del último ataque aceptado — para el cooldown mínimo entre golpes (`weapon.slashCooldownMs`). */
   lastAttackMs: number;
+  /** simTime (ms) del último FUERTE — para su CD propio (`attacks[HEAVY].cooldownMs`). */
+  lastHeavyMs: number;
   // La gracia de coyote/buffer del salto (airTime/jumpBuffer/jumpHeld) vive en `state` (EntityState) y VIAJA
   // por red desde v11 (D115 P4): la reconciliación del cliente la siembra del ANCLA en vez de reconstruir
   // Infinity → sin pop cuando el ancla está en el aire. `grounded` se sigue derivando cada tick; y/vy también viajan.
@@ -93,7 +96,7 @@ export class Instance {
   private readonly visible = new Map<EntityId, Set<EntityId>>();
   // Reutilizado en step() (cero asignaciones/tick). v10: incluye el eje vertical + caché de coyote/buffer;
   // el salto/gravedad solo se activan si hay `sampler` (prod) — sin él (tests), la sim ignora `y` (2.5D).
-  private readonly scratch: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false };
+  private readonly scratch: MoveState = { x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false, stamina: STAMINA_MAX, dashT: 0 };
   /** Buffer reutilizado por visibleDeltaFor (§7: cero asignaciones/tick con roster estable). */
   private readonly deltaScratch: DeltaEntity[] = [];
   /** Muestreador de altura del mundo (F4 S4.1): la sim 2.5D lo usa para el freno de pendiente.
@@ -142,7 +145,7 @@ export class Instance {
     const history: EntityRuntime['history'] = [];
     for (let i = 0; i < HISTORY_LEN; i++) history.push({ t: this.simTimeMs, x: spawn.x, z: spawn.z, y });
     const rt: EntityRuntime = {
-      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false, actionKind: ActionKind.NONE, actionElapsedMs: 0 },
+      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false, actionKind: ActionKind.NONE, actionElapsedMs: 0, stamina: STAMINA_MAX, dashT: 0 },
       inputs: [],
       lastSeq: 0,
       maxQueuedSeq: 0,
@@ -157,6 +160,7 @@ export class Instance {
       chainDeadlineMs: 0,
       weapon: DEFAULT_WEAPON,
       lastAttackMs: 0,
+      lastHeavyMs: 0,
     };
     this.entities.set(id, rt);
     return rt;
@@ -195,6 +199,8 @@ export class Instance {
       const pground = rt.state.grounded;
       const pswim = rt.state.swimming;
       const pjumpHeld = rt.state.jumpHeld; // D151: jumpHeld SÍ cambia en suelo (soltar Espacio quieto)
+      const pstamina = rt.state.stamina; // v15: estamina (regenera → marca dirty durante la regeneración)
+      const pdashT = rt.state.dashT; // v16: dash restante (corre → marca dirty durante el dash)
       this.scratch.x = rt.state.x;
       this.scratch.z = rt.state.z;
       this.scratch.vx = rt.state.vx;
@@ -208,6 +214,8 @@ export class Instance {
       this.scratch.jumpBuffer = rt.state.jumpBuffer;
       this.scratch.jumpHeld = rt.state.jumpHeld;
       this.scratch.swimming = rt.state.swimming; // v12: modo agua con HISTÉRESIS → se persiste, no se re-deriva
+      this.scratch.stamina = rt.state.stamina; // v15: estamina (D28) — la sim la drena/regenera
+      this.scratch.dashT = rt.state.dashT; // v16: dash (D10) — la sim lo arranca/corre
       // Procesa inputs EN ORDEN con su propio dt (igual que el replay del cliente) MIENTRAS alcance
       // el crédito; lo que no alcanza QUEDA en cola para el próximo tick y NO se ackea (QA M5).
       // Honesto con hitch/ráfaga TCP: nada se descarta (se difiere 1-2 ticks, sin snap). Tramposo
@@ -238,6 +246,8 @@ export class Instance {
         rt.state.jumpBuffer = this.scratch.jumpBuffer ?? Infinity;
         rt.state.jumpHeld = this.scratch.jumpHeld ?? false;
         rt.state.swimming = this.scratch.swimming ?? false;
+        rt.state.stamina = this.scratch.stamina ?? rt.state.stamina; // v15: estamina
+        rt.state.dashT = this.scratch.dashT ?? 0; // v16: dash restante
         // Dirty ACUMULA hasta el próximo DELTA difundido (clearDirty) — con catch-up de varios steps
         // por difusión, un cambio en el step 1 no se pierde si el step 2 quedó quieto. (airTime/
         // jumpBuffer no se comparan: solo cambian en el aire, y en el aire y/vy cambian sí o sí.)
@@ -255,7 +265,9 @@ export class Instance {
           rt.state.vy !== pvy ||
           rt.state.grounded !== pground ||
           rt.state.swimming !== pswim ||
-          rt.state.jumpHeld !== pjumpHeld;
+          rt.state.jumpHeld !== pjumpHeld ||
+          rt.state.stamina !== pstamina ||
+          rt.state.dashT !== pdashT;
       }
     }
     // Historial de lag comp (D148): UNA posición por tick y por entidad, DESPUÉS de simular (el
@@ -295,7 +307,7 @@ export class Instance {
    * `maxQueuedSeq` (el bundle es REDUNDANTE a propósito: los seqs repetidos caen aquí); clamp del
    * dt (anti speed-hack) y normalización de yaw SIN bucles (un yaw=1e9 con while sería DoS).
    */
-  enqueueInput(id: EntityId, msg: { seq: number; f: number; r: number; yaw: number; dtMs: number; sprint?: boolean; jump?: boolean }): void {
+  enqueueInput(id: EntityId, msg: { seq: number; f: number; r: number; yaw: number; dtMs: number; sprint?: boolean; jump?: boolean; dash?: boolean }): void {
     const rt = this.entities.get(id);
     if (!rt) return;
     if (msg.seq <= rt.lastSeq || msg.seq <= rt.maxQueuedSeq || rt.inputs.length >= MAX_QUEUED_INPUTS) return;
@@ -308,7 +320,7 @@ export class Instance {
     const raw = msg.yaw;
     const yaw = raw >= -Math.PI - 1e-6 && raw <= Math.PI + 1e-6 ? raw : Math.atan2(Math.sin(raw), Math.cos(raw));
     rt.maxQueuedSeq = msg.seq;
-    rt.inputs.push({ seq: msg.seq, f: msg.f, r: msg.r, yaw, dt, sprint: msg.sprint, jump: msg.jump });
+    rt.inputs.push({ seq: msg.seq, f: msg.f, r: msg.r, yaw, dt, sprint: msg.sprint, jump: msg.jump, dash: msg.dash });
   }
 
   /**
@@ -322,16 +334,32 @@ export class Instance {
   enqueueAttack(id: EntityId, msg: { button: number; dtMs: number }): void {
     const rt = this.entities.get(id);
     if (!rt) return;
-    if (msg.button !== 0) return; // F2·A: solo el ligero (fuerte reservado)
     const wpn = rt.weapon;
     if (this.simTimeMs - rt.lastAttackMs < wpn.slashCooldownMs) return; // cooldown mínimo entre golpes
     if (!canChainInto(wpn, rt.state.actionKind, rt.state.actionElapsedMs)) return; // ocupado en startup/active
-    if (this.simTimeMs > rt.chainDeadlineMs) rt.chainPos = 0; // expiró la persistencia → reinicia en el 1.º
-    const { kind, nextPos } = nextChainAction(wpn, rt.chainPos);
+    let kind: number;
+    if (msg.button === 1) {
+      // FUERTE (overhead) — acción independiente con CD propio; NO toca la cadena ligera.
+      const cd = wpn.attacks[ActionKind.HEAVY]?.cooldownMs ?? 0;
+      if (this.simTimeMs - rt.lastHeavyMs < cd) return; // en cooldown
+      kind = ActionKind.HEAVY;
+      rt.lastHeavyMs = this.simTimeMs;
+    } else if (msg.button === 0) {
+      // LIGERO — avanza la cadena (persistencia + reinicio).
+      if (this.simTimeMs > rt.chainDeadlineMs) rt.chainPos = 0; // expiró → reinicia en el 1.º
+      const n = nextChainAction(wpn, rt.chainPos);
+      kind = n.kind;
+      rt.chainPos = n.nextPos;
+      rt.chainDeadlineMs = this.simTimeMs + wpn.chainWindowMs;
+    } else if (msg.button === 2) {
+      // PARRY «Juicio» (D27) — verbo DEFENSIVO independiente: NO toca la cadena, 0 estamina, sin CD propio
+      // (el castigo del whiff = su recovery COMPROMETIDO). Conectar-en-red (favor-defensor) llega en F2·B.
+      kind = ActionKind.PARRY;
+    } else {
+      return; // botón no soportado
+    }
     rt.state.actionKind = kind;
     rt.state.actionElapsedMs = 0;
-    rt.chainPos = nextPos;
-    rt.chainDeadlineMs = this.simTimeMs + wpn.chainWindowMs;
     rt.lastAttackMs = this.simTimeMs;
     rt.dirty = true;
   }
@@ -473,6 +501,8 @@ export class Instance {
             jumpHeld: e.state.jumpHeld,
             actionKind: e.state.actionKind, // v14: acción de combate (F2·A, D154)
             actionElapsedMs: e.state.actionElapsedMs,
+            stamina: e.state.stamina, // v15: estamina (D28)
+            dashT: e.state.dashT, // v16: dash restante (D10)
           };
         } else {
           slot.id = e.state.id;
@@ -492,6 +522,8 @@ export class Instance {
           slot.jumpHeld = e.state.jumpHeld;
           slot.actionKind = e.state.actionKind; // v14: acción de combate (F2·A, D154)
           slot.actionElapsedMs = e.state.actionElapsedMs;
+          slot.stamina = e.state.stamina; // v15: estamina (D28)
+          slot.dashT = e.state.dashT; // v16: dash restante (D10)
         }
         n++;
       }

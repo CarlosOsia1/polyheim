@@ -66,7 +66,7 @@ test('handlers: un opcode con el bit alto (S2C spoofeado) se rechaza con BAD_MES
 
 test('handlers: un mensaje ANTES del HELLO se rechaza (esperaba HELLO)', async () => {
   const { ws } = connect();
-  ws.fire('message', Buffer.from(encode({ op: C2S.INPUT, seq: 1, f: 1, r: 0, yaw: 0, dtMs: 16, sprint: false, jump: false })));
+  ws.fire('message', Buffer.from(encode({ op: C2S.INPUT, seq: 1, f: 1, r: 0, yaw: 0, dtMs: 16, sprint: false, jump: false, dash: false })));
   await flush();
   assert.ok(ws.errorCodes().includes(WireErrorCode.BAD_MESSAGE), 'exige HELLO primero');
 });

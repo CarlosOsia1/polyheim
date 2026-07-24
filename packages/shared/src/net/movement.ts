@@ -14,6 +14,12 @@ import {
   MOVE_STOP_EPS,
   MAX_WALKABLE_SLOPE,
   SPRINT_MULTIPLIER,
+  STAMINA_MAX,
+  STAMINA_REGEN,
+  SPRINT_DRAIN,
+  DASH_SPEED,
+  DASH_DURATION_S,
+  DASH_COST,
   WORLD_RADIUS,
   WORLD_EDGE_SOFT_M,
   GRAVITY_UP,
@@ -62,6 +68,12 @@ export type MoveState = {
    *  WATER_ENTER_DEPTH, sale a WATER_EXIT_DEPTH) → se ALMACENA y VIAJA por el cable, como `grounded`. Sin esto,
    *  en la línea de flotación el modo parpadearía tick a tick. */
   swimming?: boolean;
+  /** ESTAMINA (D28, F2·A): recurso 0–100 que gobierna dash/sprint. Opt-in (si el caller la trae): la sim
+   *  la drena al esprintar y la regenera al soltar; VIAJA por el cable (reconciliada como la posición). */
+  stamina?: number;
+  /** DASH (D10, F2·A): segundos RESTANTES del dash en curso (0 = no dasheando). Mientras >0, la sim
+   *  mantiene la velocidad del dash (no decelera). VIAJA (u16 ms) para reconciliar el override sin pop. */
+  dashT?: number;
 };
 
 /**
@@ -71,7 +83,7 @@ export type MoveState = {
  * bit falso jamás produce un salto en el aire). Ambos opcionales (ausentes = caminar) para que los tests
  * puros de locomoción 2D no tengan que declararlos. En red SIEMPRE viajan en el INPUT.
  */
-export type MoveInput = { f: number; r: number; yaw: number; sprint?: boolean; jump?: boolean };
+export type MoveInput = { f: number; r: number; yaw: number; sprint?: boolean; jump?: boolean; dash?: boolean };
 
 /** Altura del terreno en (x,z). Se INYECTA (DIP): `@polyheim/shared` no depende de `@polyheim/terrain`; el
  *  cliente y el servidor pasan el mismo sampler ligado a `WORLD_SEED` → misma sim 2.5D bit a bit. */
@@ -304,6 +316,7 @@ function applyMovement3D(
   let vy = state.vy ?? 0;
   let airTime = state.airTime ?? 0;
   let jumpBuffer = state.jumpBuffer ?? Infinity;
+  let dashT = state.dashT ?? 0;
 
   // ── Suelo DERIVADO + decisión de salto (con la gracia de coyote AÚN por consumir) ──
   const groundY = sampler(px, pz);
@@ -316,6 +329,21 @@ function applyMovement3D(
   const wasSwimming = state.swimming === true;
   const submersion = waterY !== null ? waterY - y : -Infinity; // m del cuerpo bajo la lámina
   const swimming = waterY === null ? false : wasSwimming ? submersion > WATER_EXIT_DEPTH : submersion >= WATER_ENTER_DEPTH;
+
+  // ── ESTAMINA (D28, F2·A): el sprint (avanzando, en tierra) la DRENA; al no esprintar, REGENERA. Opt-in
+  //    (solo si el caller trae `stamina`). Determinista → cliente y servidor coinciden; viaja y reconcilia.
+  let sprintEff = input.sprint === true && f > 0; // = «QUIERE esprintar» (aún sin gatear por estamina)
+  if (state.stamina !== undefined) {
+    if (sprintEff && !swimming && state.stamina > 0) {
+      state.stamina = Math.max(0, state.stamina - SPRINT_DRAIN * dt); // esprintando: DRENA
+    } else if (!sprintEff) {
+      state.stamina = Math.min(STAMINA_MAX, state.stamina + STAMINA_REGEN * dt); // NO quiere esprintar: REGENERA
+    }
+    // Si QUIERE esprintar pero está a 0 (o nadando): ni drena ni regenera. Clave: NO regenerar mientras
+    // intentas esprintar evita que a 0 la regen suba un pelín cada tick y el sprint OSCILE (correr con la
+    // barra vacía). A 0 caminas hasta soltar Shift / dejar de avanzar (entonces regenera).
+    sprintEff = sprintEff && state.stamina > 0; // sin estamina no se corre
+  }
 
   if (swimming) {
     // ── AGUA: NADO SUPERFICIAL (D46: lento, sin atacar, no es refugio; SIN buceo en v1). ──
@@ -338,9 +366,36 @@ function applyMovement3D(
   // airTime avanza DESPUÉS de decidir (la gracia mide el tiempo YA transcurrido, no incluye este tick).
   airTime = grounded ? 0 : airTime + dt;
 
+  // ── DASH «Paso del Cazador» (D10/D28): edge del dash, EN TIERRA, con estamina y no ya dasheando. Fija la
+  //    velocidad en la dirección del input (o el frente si estás quieto) y arranca el temporizador; cuesta
+  //    DASH_COST. Determinista → cliente y servidor coinciden; `dashT` viaja y reconcilia el override.
+  if (input.dash === true && grounded && dashT <= 0 && (state.stamina === undefined || state.stamina >= DASH_COST)) {
+    const sin = Math.sin(input.yaw);
+    const cos = Math.cos(input.yaw);
+    let dxv = -sin; // frente de la cámara (dirección por defecto, sin input)
+    let dzv = -cos;
+    if (!idle) {
+      const rightX = cos; // = -fwdZ con fwdZ=-cos
+      const rightZ = -sin; // = fwdX con fwdX=-sin
+      const mx = dxv * f + rightX * r;
+      const mz = dzv * f + rightZ * r;
+      const len = Math.sqrt(mx * mx + mz * mz);
+      if (len > 0) {
+        dxv = mx / len;
+        dzv = mz / len;
+      }
+    }
+    state.vx = dxv * DASH_SPEED;
+    state.vz = dzv * DASH_SPEED;
+    dashT = DASH_DURATION_S;
+    if (state.stamina !== undefined) state.stamina = Math.max(0, state.stamina - DASH_COST);
+  }
+
   if (grounded) {
-    // ── SUELO: locomoción con peso (idéntica a la 2.5D) + colisión + freno de pendiente + pegado ──
-    pursueGround(state, input, dt, f, r, idle);
+    // ── SUELO: locomoción con peso + colisión + freno de pendiente + pegado. Si hay DASH en curso, se
+    //    mantiene la velocidad fijada (no decela) y solo corre su temporizador; si no, locomoción normal. ──
+    if (dashT > 0) dashT = Math.max(0, dashT - dt);
+    else pursueGround(state, input, dt, f, r, idle, sprintEff);
     state.x += state.vx * dt;
     state.z += state.vz * dt;
     resolveCollisions(state, obstacles);
@@ -356,6 +411,7 @@ function applyMovement3D(
     }
   } else {
     // ── AIRE: timón parcial + momentum + gravedad asimétrica (Euler semi-implícito) ──
+    dashT = 0; // el dash es de tierra: al despegar se cancela (no dashea en el aire)
     pursueAir(state, input, dt, f, r);
     state.x += state.vx * dt;
     state.z += state.vz * dt;
@@ -376,6 +432,20 @@ function applyMovement3D(
     }
   }
 
+  // ── FIN DEL DASH (D10): tras el burst, la velocidad puede seguir siendo la ALTA del dash → si la
+  //    locomoción normal la decelera desde ahí, «desliza» larguísimo (bug del dash super largo). Se recorta
+  //    al tope de SPRINT cuando ya no hay dash. No afecta la locomoción normal (que nunca supera el sprint);
+  //    el burst en sí ya movió durante dashT>0, así que la DISTANCIA la gobierna DASH_SPEED × DASH_DURATION_S.
+  if (dashT <= 0) {
+    const maxN = MOVE_SPEED * SPRINT_MULTIPLIER;
+    const spd2 = state.vx * state.vx + state.vz * state.vz;
+    if (spd2 > maxN * maxN) {
+      const k = maxN / Math.sqrt(spd2);
+      state.vx *= k;
+      state.vz *= k;
+    }
+  }
+
   applyWorldBound(state); // frontera del mundo circular (D152): empuje suave en el borde (suelo/aire)
   state.y = y;
   state.vy = vy;
@@ -383,6 +453,7 @@ function applyMovement3D(
   state.airTime = airTime;
   state.jumpBuffer = jumpBuffer;
   state.jumpHeld = jumpDown;
+  state.dashT = dashT; // v16 (D10): tiempo restante del dash (viaja para reconciliar el override)
   state.swimming = false; // salimos por suelo/aire: el modo agua se apaga (la histéresis ya decidió arriba)
 }
 
@@ -506,6 +577,7 @@ function pursueGround(
   f: number,
   r: number,
   idle: boolean,
+  sprint: boolean, // sprint EFECTIVO (ya gateado por estamina en applyMovement3D)
 ): void {
   let tvx = 0;
   let tvz = 0;
@@ -522,7 +594,7 @@ function pursueGround(
     if (len > 0) {
       mx /= len;
       mz /= len;
-      const speed = input.sprint === true && f > 0 ? MOVE_SPEED * SPRINT_MULTIPLIER : MOVE_SPEED;
+      const speed = sprint ? MOVE_SPEED * SPRINT_MULTIPLIER : MOVE_SPEED;
       tvx = mx * speed;
       tvz = mz * speed;
     }

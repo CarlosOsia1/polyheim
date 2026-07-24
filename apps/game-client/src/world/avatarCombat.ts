@@ -65,7 +65,10 @@ const POSES: Partial<Record<number, Pose>> = {
   // L4 — ESPEJO de L3: abajo-derecha → arriba-izquierda.
   [ActionKind.LIGHT4]: { from: [-YAW, -RISE], to: [YAW, RISE] },
   // FUERTE — OVERHEAD vertical: alzado atrás/arriba (pitch 2.1) → cae al frente/abajo (pitch −0.53), yaw 0.
-  [ActionKind.HEAVY]: { from: [0, 2.1], to: [0, -0.53] },
+  [ActionKind.HEAVY]: { from: [0.0, 2.1], to: [-0.5, -0.53] },
+  // PARRY «Juicio» — GUARDA: el filo sube rápido (startup 3f) a una guarda casi vertical al frente y hace un
+  // pequeño desvío (abajo-izq→arriba-der) durante el active; NO se echa atrás (≠ windup del fuerte).
+  [ActionKind.PARRY]: { from: [0.2, 0.7], to: [-0.2, 1.25] },
 };
 
 export type SwingPose = { quat: Quat; visible: boolean };

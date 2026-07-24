@@ -22,6 +22,12 @@ export type AttackParams = {
   coef: number;
   /** Alcance del golpe (m). */
   reach: number;
+  /** Cooldown propio de ESTE ataque (ms) — p. ej. el CD del fuerte. Ausente/0 = sin CD extra. */
+  cooldownMs?: number;
+  /** COMPROMETIDA: si true, la RECUPERACIÓN NO es cancelable → tras activarla no puedes hacer NADA (la
+   *  misma u otra acción) hasta que TERMINE. Es «la pausa». Los ligeros son cancelables (la cadena fluye);
+   *  la fuerte suele ser comprometida. La duración de la pausa = su `recovery`. */
+  committed?: boolean;
 };
 
 /**
@@ -55,7 +61,8 @@ export const FILOSANGRE: WeaponDef = {
     [ActionKind.LIGHT2]: { startup: 10, active: 5, recovery: 21, coef: 0.7, reach: 2.5 },
     [ActionKind.LIGHT3]: { startup: 14, active: 6, recovery: 26, coef: 1.0, reach: 2.5 },
     [ActionKind.LIGHT4]: { startup: 12, active: 6, recovery: 26, coef: 1.1, reach: 2.5 }, // ⚠️ balance a recalibrar (4 golpes)
-    [ActionKind.HEAVY]: { startup: 20, active: 6, recovery: 28, coef: 2.6, reach: 2.8 },
+    [ActionKind.HEAVY]: { startup: 30, active: 6, recovery: 40, coef: 2.6, reach: 2.8, cooldownMs: 1500, committed: true }, // COMPROMETIDA: la pausa = recovery (40f ≈ 0.67 s)
+    [ActionKind.PARRY]: { startup: 3, active: 9, recovery: 36, coef: 0, reach: 0, committed: true }, // parry «Juicio» (D27): 3/9/36f, 0 estamina, COMPROMETIDO (whiff = 600 ms vulnerable). Conectar-en-red = F2·B.
   },
 };
 

@@ -1,5 +1,6 @@
 import WorldCanvas from './world/WorldCanvas';
 import PerfHUD from './world/PerfHUD';
+import CombatHUD from './world/CombatHUD';
 import SettingsMenu from './settings/SettingsMenu';
 import AutoBenchmark from './settings/AutoBenchmark';
 import { useNetState } from './net/useNet';
@@ -44,6 +45,8 @@ export default function App() {
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <WorldCanvas />
       <PerfHUD />
+      {/* HUD de combate (F2·A, D28/D98): barras de vida + estamina, estilo de la casa (D142). */}
+      <CombatHUD />
       <NetChip />
       {/* Menú del juego (Escape · D142): gráficos por ahora; guarda en localStorage (configs de ESTE PC). */}
       <SettingsMenu />

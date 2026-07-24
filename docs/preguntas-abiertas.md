@@ -28,9 +28,11 @@
   lo hace flinch (por defecto: sin super-armor)? ¿El fuerte cargado de la Espada tiene super-armor en su
   startup comprometido? Y falta la **duración** del hit-flinch del mob. Se necesita en **F2·B [B6/B10]**.
 - **🟠 P-C13 — Binding de input parry vs dash.** El copy insinúa parry en [espacio], pero [espacio] es
-  el salto (D20) y el dash también consume estamina. Resolver antes de **F2·A [A1]**. Provisional
-  propuesto: parry = clic derecho (mantener/soltar); dash = doble-tap dirección o tecla dedicada — a
-  confirmar en playtest.
+  el salto (D20) y el dash también consume estamina. **Estado S11 (provisional EN CÓDIGO, a confirmar
+  con ojos/playtest):** clic izq = cadena ligera · clic der = fuerte · **Q = dash** (D157) · **F = parry**
+  (D158). Nota: el clic der ya lo tomó el FUERTE, así que el parry NO puede ser clic der como se había
+  propuesto; por eso quedó en F. Falta decidir bindings definitivos (¿mouse-side buttons? ¿parry en un
+  clic/modificador?) cuando el parry conecte en red (F2·B) y haya contra quién probarlo.
 - **🟢 P-C14 — Autocuración en el feel-test.** ¿El sandbox incluye poción (30%, CD 30 s, D19) o es feel
   puro sin curas? Cambia el tuning de estamina/TTK. Decidir al llegar a **F2·A/B**.
 - **🟢 P-C15 — Evento de muerte limpio del mob.** F2·B debe emitir un evento de muerte limpio (para que

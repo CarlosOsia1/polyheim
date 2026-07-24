@@ -21,6 +21,7 @@ export const ActionKind = {
   LIGHT3: 3, // cadena ligera — golpe 3 (diagonal ASCENDENTE, D156)
   HEAVY: 4, // ataque fuerte/cargado (F2·A+): overhead «veredicto que cae» (D31, ficha espada §2)
   LIGHT4: 5, // cadena ligera — golpe 4 (D156: diagonal ascendente ESPEJO del L3; cadena de 4 golpes)
+  PARRY: 6, // parry «Juicio» (D27) — verbo defensivo; conectar-en-red (favor-defensor) = F2·B
 } as const;
 export type ActionKindValue = (typeof ActionKind)[keyof typeof ActionKind];
 
@@ -92,9 +93,13 @@ export function nextChainAction(weapon: WeaponDef, chainPos: number): { kind: nu
  * ¿Se puede lanzar/encadenar un ataque AHORA? Sí si está libre (NONE), o si el golpe actual ya pasó a
  * RECOVERY (o terminó) — así los clics rápidos cancelan el recovery y fluyen. NO se puede cancelar
  * startup/active: te comprometes a los frames activos del golpe (respeta el frame-data).
+ *
+ * EXCEPCIÓN — acción COMPROMETIDA (`committed`, p. ej. la fuerte): su RECUPERACIÓN tampoco se cancela →
+ * solo se puede actuar cuando la acción TERMINA (DONE). Ese bloqueo = «la pausa» que gobierna su recovery.
  */
 export function canChainInto(weapon: WeaponDef, kind: number, elapsedMs: number): boolean {
   if (kind === ActionKind.NONE) return true;
   const p = actionPhaseAt(weapon, kind, elapsedMs);
+  if (weapon.attacks[kind]?.committed) return p === ActionPhase.DONE;
   return p === ActionPhase.RECOVERY || p === ActionPhase.DONE;
 }

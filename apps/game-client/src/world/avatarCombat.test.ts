@@ -74,11 +74,22 @@ test('L4: ESPEJO de L3 — abajo-derecha → arriba-izquierda', () => {
   assert.ok(to[0] > 0.4 && to[1] > 0, 'destino: izquierda y ARRIBA');
 });
 
-test('FUERTE: OVERHEAD vertical — alzado atrás/arriba → cae al frente/abajo, sin lateral', () => {
+test('FUERTE: OVERHEAD — alzado arriba/atrás → cae abajo/al frente (admite algo de inclinación lateral)', () => {
   const w = win(ActionKind.HEAVY);
   const from = bladeDir(ActionKind.HEAVY, w.startup * 0.5);
   const to = bladeDir(ActionKind.HEAVY, w.startup + w.active + 1);
-  assert.ok(Math.abs(from[0]) < 0.05 && Math.abs(to[0]) < 0.05, 'sin componente lateral (vertical puro)');
-  assert.ok(from[1] > 0.4 && from[2] < 0, 'origen alzado atrás/arriba');
-  assert.ok(to[1] < 0 && to[2] > 0.5, 'destino: cae al frente/abajo');
+  // Esencia del overhead (robusta al tuning de inclinación de Carlos): alza arriba → cae abajo, hacia el frente.
+  assert.ok(from[1] > 0.3, 'origen ALZADO (arriba)');
+  assert.ok(to[1] < 0, 'destino ABAJO (cae)');
+  assert.ok(to[2] > from[2], 'termina más al FRENTE que empieza (chop hacia adelante)');
+});
+
+test('PARRY «Juicio»: GUARDA — el filo SUBE a una guarda alzada durante el active (no cae como el fuerte)', () => {
+  const w = win(ActionKind.PARRY);
+  assert.equal(swingPose(ActionKind.PARRY, 0).visible, true, 'visible desde el startup');
+  assert.equal(swingPose(ActionKind.PARRY, w.total).visible, false, 'oculto al terminar');
+  const from = bladeDir(ActionKind.PARRY, w.startup * 0.5); // startup: mantiene el origen
+  const to = bladeDir(ActionKind.PARRY, w.startup + w.active + 1); // recovery: mantiene el destino
+  assert.ok(from[1] > 0, 'origen ya ALZADO (guarda al frente)');
+  assert.ok(to[1] > from[1], 'SUBE durante el active (desvío hacia arriba)');
 });

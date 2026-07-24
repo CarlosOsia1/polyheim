@@ -193,6 +193,7 @@ export function encode(msg: NetMessage): Uint8Array {
       w.f64(msg.dtMs);
       w.u8(msg.sprint ? 1 : 0); // bit de sprint (Ctrl) — server-authoritative
       w.u8(msg.jump ? 1 : 0); // bit de salto (v10, D115) — FLANCO latido; el server valida el suelo
+      w.u8(msg.dash ? 1 : 0); // bit de dash (v16, D10) — FLANCO latido; el server valida tierra/estamina
       break;
     case C2S.INPUT_BUNDLE:
       // D148: los últimos N inputs pendientes, redundantes (canal no-confiable). Mismo layout que
@@ -206,6 +207,7 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(i.dtMs);
         w.u8(i.sprint ? 1 : 0);
         w.u8(i.jump ? 1 : 0);
+        w.u8(i.dash ? 1 : 0); // v16: bit de dash (D10)
       }
       break;
     case C2S.RTC_SIGNAL:
@@ -257,6 +259,8 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(e.vy);
         encGrace(w, e); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
         encAction(w, e); // v14: acción de combate (F2·A, D154)
+        w.u8(Math.min(255, Math.max(0, Math.round(e.stamina)))); // v15: estamina (D28)
+        w.u16(Math.min(65535, Math.max(0, Math.round(e.dashT * 1000)))); // v16: dash restante (D10, ms)
       }
       w.str(msg.atmosphere.biome);
       w.str(msg.atmosphere.weather.kind);
@@ -279,6 +283,8 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(e.vy);
         encGrace(w, e); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
         encAction(w, e); // v14: acción de combate (F2·A, D154)
+        w.u8(Math.min(255, Math.max(0, Math.round(e.stamina)))); // v15: estamina (D28)
+        w.u16(Math.min(65535, Math.max(0, Math.round(e.dashT * 1000)))); // v16: dash restante (D10, ms)
       }
       break;
     case S2C.ENTITY_JOIN:
@@ -294,6 +300,8 @@ export function encode(msg: NetMessage): Uint8Array {
       w.f64(msg.entity.vy);
       encGrace(w, msg.entity); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
       encAction(w, msg.entity); // v14: acción de combate (F2·A, D154)
+      w.u8(Math.min(255, Math.max(0, Math.round(msg.entity.stamina)))); // v15: estamina (D28)
+      w.u16(Math.min(65535, Math.max(0, Math.round(msg.entity.dashT * 1000)))); // v16: dash restante (D10, ms)
       break;
     case S2C.ENTITY_LEAVE:
       w.u32(msg.id);
@@ -358,11 +366,12 @@ export function decode<T extends NetMessage = NetMessage>(
         const dtMs = rd.f64();
         const sprint = rd.u8() === 1; // bit de sprint (Ctrl)
         const jump = rd.u8() === 1; // bit de salto (v10, D115) — leído ANTES del guard (consume el frame)
+        const dash = rd.u8() === 1; // bit de dash (v16, D10) — leído ANTES del guard (consume el frame)
         // Un f64 no finito (NaN/±Infinity) en yaw/dtMs corrompe la posición autoritativa de
         // forma permanente (sin(NaN)→NaN, y el clamp de distancia no recupera: NaN>R es false)
         // y se difunde a todos por DELTA. Rechazar el frame es la validación de borde de §5.
         if (!Number.isFinite(yaw) || !Number.isFinite(dtMs)) return null;
-        return { op, seq, f, r, yaw, dtMs, sprint, jump } as T;
+        return { op, seq, f, r, yaw, dtMs, sprint, jump, dash } as T;
       }
       case C2S.INPUT_BUNDLE: {
         const n = rd.u8();
@@ -375,9 +384,10 @@ export function decode<T extends NetMessage = NetMessage>(
           const dtMs = rd.f64();
           const sprint = rd.u8() === 1;
           const jump = rd.u8() === 1;
+          const dash = rd.u8() === 1; // v16: bit de dash (D10)
           // La MISMA validación de borde que INPUT: un f64 no finito envenena la sim → frame fuera.
           if (!Number.isFinite(yaw) || !Number.isFinite(dtMs)) return null;
-          inputs.push({ seq, f, r, yaw, dtMs, sprint, jump });
+          inputs.push({ seq, f, r, yaw, dtMs, sprint, jump, dash });
         }
         return { op, inputs } as T;
       }
@@ -435,6 +445,8 @@ export function decode<T extends NetMessage = NetMessage>(
             vy: rd.f64(),
             ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
             ...decAction(rd), // v14: acción de combate (F2·A, D154)
+            stamina: rd.u8(), // v15: estamina (D28)
+            dashT: rd.u16() / 1000, // v16: dash restante (D10, ms → s)
           });
         }
         const biome = rd.str();
@@ -472,6 +484,8 @@ export function decode<T extends NetMessage = NetMessage>(
             vy: rd.f64(),
             ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
             ...decAction(rd), // v14: acción de combate (F2·A, D154)
+            stamina: rd.u8(), // v15: estamina (D28)
+            dashT: rd.u16() / 1000, // v16: dash restante (D10, ms → s)
           });
         return { op, tick, ackSeq, entities } as T;
       }
@@ -491,6 +505,8 @@ export function decode<T extends NetMessage = NetMessage>(
             vy: rd.f64(),
             ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
             ...decAction(rd), // v14: acción de combate (F2·A, D154)
+            stamina: rd.u8(), // v15: estamina (D28)
+            dashT: rd.u16() / 1000, // v16: dash restante (D10, ms → s)
           },
         } as T;
       case S2C.ENTITY_LEAVE:
