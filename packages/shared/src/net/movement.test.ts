@@ -10,6 +10,8 @@ import {
   SWIM_FLOAT_DEPTH,
   WATER_ENTER_DEPTH,
   WATER_EXIT_DEPTH,
+  WORLD_RADIUS,
+  WORLD_EDGE_SOFT_M,
   type MoveState,
   type MoveInput,
   type HeightSampler,
@@ -32,6 +34,21 @@ const fwdX: MoveInput = { f: 1, r: 0, yaw: -Math.PI / 2 }; // avanza hacia +X
 function grounded(y = 0): MoveState {
   return { x: 0, z: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false };
 }
+
+test('frontera del mundo circular (D152): jamás se cruza WORLD_RADIUS; el empuje suave frena en la banda', () => {
+  // Cerca del borde (+X), empujando hacia AFUERA sostenido: el empuje suave (D49) lo frena y NUNCA cruza.
+  const s: MoveState = { x: WORLD_RADIUS - 20, z: 0, vx: 0, vz: 0 };
+  for (let i = 0; i < 600; i++) applyMovement(s, fwdX, DT, [], flat); // 10 s empujando el borde
+  const r = Math.hypot(s.x, s.z);
+  // ⭐ INVARIANTE DURO: nunca cruza el radio del mundo (mundo finito, server-authoritative).
+  assert.ok(r <= WORLD_RADIUS + 1e-6, `nunca cruza el radio (r=${r.toFixed(2)} ≤ ${WORLD_RADIUS})`);
+  // Quedó frenado DENTRO de la banda del borde (el empuje suave engranó; no cruzó al vacío exterior).
+  assert.ok(r > WORLD_RADIUS - WORLD_EDGE_SOFT_M, `frenado en la banda del borde (r=${r.toFixed(2)})`);
+  // Moverse HACIA ADENTRO desde el borde es LIBRE (la frontera solo frena la componente saliente).
+  const before = Math.hypot(s.x, s.z);
+  for (let i = 0; i < 30; i++) applyMovement(s, { f: 1, r: 0, yaw: Math.PI / 2 }, DT, [], flat); // −X, hacia el centro
+  assert.ok(Math.hypot(s.x, s.z) < before - 1, 'hacia el centro se aleja del borde sin traba');
+});
 
 test('el runtime 2.5D (sin state.y) NO cambia: la locomoción histórica es intacta', () => {
   // Sin y ⇒ camino 2D puro. Un paso adelante (yaw 0) avanza hacia −Z, exactamente como antes.

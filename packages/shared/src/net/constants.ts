@@ -44,10 +44,22 @@ export const MOVE_STOP_EPS = 0.02; // m/s
  */
 export const SPRINT_MULTIPLIER = 1.5;
 /**
- * Radio del claro-origen (Fase 0). Ya NO es un límite de movimiento (el mundo es infinito desde
- * F4 S4.1): solo lo usa `safeSpawn`/`isSpawnClear` para elegir puntos de aparición DENTRO del claro.
+ * Radio del claro-origen (Fase 0). NO es el límite del mundo: solo lo usa `safeSpawn`/`isSpawnClear`
+ * para elegir puntos de aparición DENTRO del claro (el mundo real es MUCHO mayor, ver WORLD_RADIUS).
  */
 export const GROUND_RADIUS = 23.5;
+/**
+ * ⭐ RADIO JUGABLE DEL MUNDO (D152, S10 — corrige el «mundo infinito» de F4 hacia lo YA decidido en la
+ * biblia): el Reino Verde (P1) es un mundo CIRCULAR FINITO de ~20 km² = **radio 2,5 km** (D44/B7). NINGÚN
+ * mundo es infinito (Carlos, S10): todos tienen radio definido. El borde es un ANILLO DE NIEBLA con EMPUJE
+ * SUAVE del server (D49): el jugador no puede cruzarlo. Server-authoritative — la sim compartida frena al
+ * jugador en el borde, igual en cliente (predicción) y servidor (autoridad). El falloff radial del terreno
+ * hacia la niebla (doc 03 §, «muere en el anillo») y la niebla del anillo son la capa VISUAL (siguiente paso).
+ */
+export const WORLD_RADIUS = 2500; // m (D44: P1 = 2,5 km, el piso más pequeño)
+/** Ancho (m) de la banda de EMPUJE SUAVE hacia adentro antes del borde duro (D49: «empuje suave», no un muro
+ *  seco). En [WORLD_RADIUS − banda, WORLD_RADIUS] la velocidad hacia afuera se amortigua a cero. */
+export const WORLD_EDGE_SOFT_M = 60;
 /**
  * Pendiente MÁXIMA caminable (rad). Por encima, subir queda bloqueado: las montañas son frontera
  * natural (y anti-cheat: el server valida con el mismo campo de altura). ~40°. Afinable con Carlos.

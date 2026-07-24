@@ -14,6 +14,8 @@ import {
   MOVE_STOP_EPS,
   MAX_WALKABLE_SLOPE,
   SPRINT_MULTIPLIER,
+  WORLD_RADIUS,
+  WORLD_EDGE_SOFT_M,
   GRAVITY_UP,
   GRAVITY_DOWN,
   JUMP_SPEED,
@@ -85,6 +87,38 @@ export type WaterSampler = (x: number, z: number) => number | null;
 
 /** Máxima "subida" por metro horizontal admitida (tan de la pendiente máxima). Precalculado. */
 const MAX_WALKABLE_RISE_PER_M = Math.tan(MAX_WALKABLE_SLOPE);
+const WORLD_SOFT_INNER = WORLD_RADIUS - WORLD_EDGE_SOFT_M; // radio donde EMPIEZA el empuje suave
+const WORLD_SOFT_INNER_SQ = WORLD_SOFT_INNER * WORLD_SOFT_INNER;
+
+/**
+ * FRONTERA DEL MUNDO CIRCULAR (D152/D44/D49) — el mundo es finito (radio WORLD_RADIUS). Server-authoritative
+ * y determinista (mismo código cliente=servidor). En la banda blanda [WORLD_SOFT_INNER, WORLD_RADIUS] la
+ * velocidad hacia AFUERA se amortigua a cero (empuje suave, D49: no un muro seco); en el borde duro se
+ * reposiciona EXACTO en el radio y se anula la salida. Solo toca la componente RADIAL saliente → moverse en
+ * paralelo al borde o hacia adentro es libre. Muta `state` (x,z,vx,vz). Se llama tras integrar la posición.
+ */
+function applyWorldBound(state: MoveState): void {
+  const r2 = state.x * state.x + state.z * state.z;
+  if (r2 <= WORLD_SOFT_INNER_SQ) return; // bien dentro: sin efecto (el caso común)
+  const r = Math.sqrt(r2);
+  const nx = r > 0 ? state.x / r : 1; // normal radial hacia afuera
+  const nz = r > 0 ? state.z / r : 0;
+  const vOut = state.vx * nx + state.vz * nz; // velocidad radial (>0 = alejándose del centro)
+  if (r >= WORLD_RADIUS) {
+    state.x = nx * WORLD_RADIUS; // borde duro: pegado al radio exacto
+    state.z = nz * WORLD_RADIUS;
+    if (vOut > 0) {
+      state.vx -= vOut * nx; // anula TODA la salida (desliza por el borde, no rebota)
+      state.vz -= vOut * nz;
+    }
+  } else if (vOut > 0) {
+    // Banda blanda: escala la salida por (1−t), t=0 al entrar a la banda → 1 en el borde (empuje suave).
+    const t = (r - WORLD_SOFT_INNER) / WORLD_EDGE_SOFT_M;
+    const dv = -vOut * t; // resta creciente de la componente saliente
+    state.vx += dv * nx;
+    state.vz += dv * nz;
+  }
+}
 
 export function clampUnit(v: number): number {
   if (Number.isNaN(v)) return 0;
@@ -182,6 +216,7 @@ export function applyMovement(
   // Freno de pendiente (2.5D): subir una montaña demasiado empinada se bloquea (deslizando por la
   // base). Solo si hay sampler (server/cliente en red); los tests puros de locomoción 2D lo omiten.
   if (sampler) applySlopeGate(state, px, pz, sampler);
+  applyWorldBound(state); // frontera del mundo circular (D152): empuje suave hacia adentro en el borde
 }
 
 /**
@@ -341,6 +376,7 @@ function applyMovement3D(
     }
   }
 
+  applyWorldBound(state); // frontera del mundo circular (D152): empuje suave en el borde (suelo/aire)
   state.y = y;
   state.vy = vy;
   state.grounded = grounded;
@@ -381,6 +417,7 @@ function applySwim(
   state.x += state.vx * dt;
   state.z += state.vz * dt;
   resolveCollisions(state, obstacles);
+  applyWorldBound(state); // frontera del mundo circular (D152): tampoco se nada fuera del mundo
 
   // ── Vertical: muelle hacia la línea de flotación + AMORTIGUACIÓN + clamp duro (D116: «amortiguada+clampeada»).
   //    El muelle solo empuja hacia la superficie; la amortiguación mata la oscilación de corcho; el clamp hace
