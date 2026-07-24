@@ -11,6 +11,8 @@ import { createTerrainMaterial } from './chunks/terrainMaterial';
 import { clipmapForPreset, cameraFarFor } from './chunks/clipmap';
 import { getSettings, subscribeSettings } from '../settings/settingsStore';
 import { localPlayer } from './localPlayer';
+import { atmo } from './atmosphereRuntime';
+import { setEdgeFogColor } from './edgeFog';
 
 /**
  * Terrain (S4.1-H2 · S4.2-H3 · LOD clipmap S4.2) — el SUELO del mundo procedural. Componente R3F FINO:
@@ -63,6 +65,10 @@ export default function Terrain() {
     // RELATIVA (pequeña), así que ya no sirve como centro; localPlayer es la coord absoluta real.
     manager.update(localPlayer.x, localPlayer.z, net.worldSeed);
     setSeasonRef.current?.(currentSeasonTints().ground); // estación → uniform (cacheado, barato)
+    // Color del ANILLO DE NIEBLA (D152) = horizonte del cielo (bus atmo, LINEAR) → casa con el cielo. Singleton
+    // compartido por TODOS los materiales del mundo (suelo/árboles/pasto/agua); se pone UNA vez aquí por frame.
+    const h = atmo.current.skyHorizon;
+    setEdgeFogColor(h[0], h[1], h[2]);
   });
 
   return null;

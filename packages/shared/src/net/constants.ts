@@ -60,6 +60,12 @@ export const WORLD_RADIUS = 2500; // m (D44: P1 = 2,5 km, el piso más pequeño)
 /** Ancho (m) de la banda de EMPUJE SUAVE hacia adentro antes del borde duro (D49: «empuje suave», no un muro
  *  seco). En [WORLD_RADIUS − banda, WORLD_RADIUS] la velocidad hacia afuera se amortigua a cero. */
 export const WORLD_EDGE_SOFT_M = 60;
+/** Radio (m) donde EMPIEZA el ANILLO DE NIEBLA visual (D49/D152): en [WORLD_FOG_START, WORLD_RADIUS] los
+ *  elementos del mundo (suelo, árboles…) se funden a la niebla luminosa del horizonte → «el relieve muere en
+ *  la niebla». Es PURAMENTE VISUAL (color por-fragmento vía positionWorld); NO toca la generación ni la sim.
+ *  Banda MUY ESTRECHA (20 m, pegada al borde — decisión de Carlos): el anillo es una pared fina de niebla justo
+ *  en el límite, no una bruma gradual. Se ve como muro al mirar hacia afuera desde cerca del borde. */
+export const WORLD_FOG_START = WORLD_RADIUS - 20; // 2480 m
 /**
  * Pendiente MÁXIMA caminable (rad). Por encima, subir queda bloqueado: las montañas son frontera
  * natural (y anti-cheat: el server valida con el mismo campo de altura). ~40°. Afinable con Carlos.

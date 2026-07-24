@@ -50,6 +50,7 @@ import {
 import type { FloatNode, Vec2Node, Vec3Node } from './scatter/nodeTypes';
 import { uDetailFadeStart, uDetailFadeEnd } from './lod';
 import { atmo } from './atmosphereRuntime';
+import { edgeFogMix } from './edgeFog';
 import { getSettings, subscribeSettings } from '../settings/settingsStore';
 
 // Umbral de detalle VIVO (D142): uniforms compartidos de lod.ts — el slider del menú los mueve sin rebuild.
@@ -875,7 +876,10 @@ export function createWaterMaterial(
   const belowCol = deep.mul(TIR_DARK).mul(facet).mul(dayLevel);
 
   // `frontFacing` = se mira la cara de ARRIBA (fuera del agua) → receta completa; si no, el techo de agua.
-  mat.colorNode = frontFacing.select(aboveCol, belowCol);
+  // ⭐ ANILLO DE NIEBLA del borde (D152): el agua también se funde al horizonte cerca del límite del mundo
+  // (un río que llegue al borde muere en la niebla como el resto). Anclado al mundo (positionWorld.xz).
+  const surfaceCol = frontFacing.select(aboveCol, belowCol) as unknown as Vec3Node;
+  mat.colorNode = edgeFogMix(surfaceCol, positionWorld.x as unknown as FloatNode, positionWorld.z as unknown as FloatNode);
   // D144: el RÍO además funde su opacidad a 0 hacia el ALCANCE (per-pixel, uniforms vivos del slider) — el
   // culling por tile queda solo como ahorro (apaga tiles cuyos píxeles ya serían invisibles).
   mat.opacityNode = fViewFade

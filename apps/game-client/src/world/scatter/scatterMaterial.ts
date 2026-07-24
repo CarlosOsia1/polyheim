@@ -15,6 +15,7 @@ import {
 } from 'three/tsl';
 import { hexToRGB, SEASON_STRENGTH, srgbToLinear, varyFoliage, type RGB } from '@polyheim/atmosphere';
 import type { FloatNode, Vec3Node } from './nodeTypes';
+import { edgeFogMix } from '../edgeFog';
 import { localHeight, phaseFromOrigin, windSwayOffset, WIND } from './windNode';
 import { avatarPosXZ, ditherHash, occlusionFactor, OCCLUDER_ALPHA } from './occlusionNode';
 
@@ -88,7 +89,9 @@ export function createFoliageMaterial(opts: FoliageMaterialOpts): MeshStandardNo
 
   // Color: copa = píxel de la instancia en la DataTexture 2D; tronco = corteza (isFoliage 1/0 por vértice).
   const texel = texture(opts.tintTex, tintUV(opts.tintW, opts.tintH));
-  mat.colorNode = mix(color(BARK_HEX), texel.rgb, isFoliage);
+  const treeCol = mix(color(BARK_HEX), texel.rgb, isFoliage) as unknown as Vec3Node;
+  // ⭐ ANILLO DE NIEBLA (D152): el árbol se funde al horizonte cerca del borde del mundo (origin.xz = su pos).
+  mat.colorNode = edgeFogMix(treeCol, origin.x as unknown as FloatNode, origin.z as unknown as FloatNode);
 
   // Viento (vertex) + fade: se mece la posición y luego se colapsa hacia la base por distancia.
   // Fase del mundo streameado = seed estable por instancia (D110): NO la posición-mundo, que a gran escala
@@ -129,7 +132,8 @@ export type RockMaterialOpts = {
 export function createRockMaterial(opts: RockMaterialOpts): MeshStandardNodeMaterial {
   const mat = new MeshStandardNodeMaterial({ flatShading: true, roughness: 0.9 });
   const origin = attrOrigin();
-  mat.colorNode = texture(opts.tintTex, tintUV(opts.tintW, opts.tintH)).rgb;
+  const rockCol = texture(opts.tintTex, tintUV(opts.tintW, opts.tintH)).rgb as unknown as Vec3Node;
+  mat.colorNode = edgeFogMix(rockCol, origin.x as unknown as FloatNode, origin.z as unknown as FloatNode); // anillo de niebla (D152)
   mat.positionNode = positionLocal.mul(distanceVis(origin, opts.fadeStart, opts.fadeEnd));
   return mat;
 }
@@ -153,8 +157,9 @@ export function createGrassMaterial(opts: GrassMaterialOpts): GrassMaterial {
   const baseRGB = hexToRGB(GRASS_BASE);
   const colorU = uniform(new THREE.Color(GRASS_BASE));
   const mat = new MeshStandardNodeMaterial({ flatShading: true, roughness: 0.95 });
-  mat.colorNode = colorU;
   const origin = attrOrigin();
+  // ⭐ ANILLO DE NIEBLA (D152): la brizna se funde al horizonte cerca del borde del mundo (origin.xz = su pos).
+  mat.colorNode = edgeFogMix(colorU as unknown as Vec3Node, origin.x as unknown as FloatNode, origin.z as unknown as FloatNode);
   const sway = windSwayOffset(phaseFromOrigin(origin), localHeight());
   const vis = distanceVis(origin, opts.fadeStart, opts.fadeEnd);
   mat.positionNode = positionLocal.add(sway).mul(vec3(1, vis, 1));

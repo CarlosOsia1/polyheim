@@ -2,8 +2,10 @@
 
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { attribute, uniform, mix, float } from 'three/tsl';
+import { attribute, uniform, mix, float, positionWorld } from 'three/tsl';
 import { SEASON_STRENGTH, type RGB } from '@polyheim/atmosphere';
+import { edgeFogMix } from '../edgeFog';
+import type { FloatNode, Vec3Node } from '../scatter/nodeTypes';
 
 /**
  * Material del SUELO (S4.2-H3) — node material (TSL/WebGPU). El color de cada fragmento es:
@@ -23,7 +25,10 @@ export function createTerrainMaterial(): {
 } {
   const seasonU = uniform(new THREE.Color('#1d2a24'));
   const material = new MeshStandardNodeMaterial({ flatShading: true, roughness: 1 });
-  material.colorNode = mix(attribute('soilColor', 'vec3'), seasonU, float(SEASON_STRENGTH.ground));
+  const soil = mix(attribute('soilColor', 'vec3'), seasonU, float(SEASON_STRENGTH.ground)) as unknown as Vec3Node;
+  // ⭐ ANILLO DE NIEBLA del borde (D49/D152): el suelo se funde al horizonte cerca del límite del mundo. El color
+  // lo pone el singleton `edgeFog` (una vez/frame, desde `atmo.skyHorizon`); anclado al MUNDO (positionWorld.xz).
+  material.colorNode = edgeFogMix(soil, positionWorld.x as unknown as FloatNode, positionWorld.z as unknown as FloatNode);
   return {
     material,
     setSeasonTint: (t) => {
