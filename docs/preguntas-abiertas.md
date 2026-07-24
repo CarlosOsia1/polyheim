@@ -4,12 +4,20 @@
 > `registro-decisiones.md` y aquí se marca resuelta.
 > Prioridad: 🔴 estructural (bloquea otros documentos) · 🟠 importante · 🟢 puede esperar.
 
-## 🚧 ESTADO DE F1 (CÓDIGO) — por dónde vamos (actualizado S5, 2026-07-12)
+## ✅ F1 (FUNDACIONES DE CÓDIGO) — CERRADA (S10, medida y aprobada por Carlos: «ya medí el F1 y me gusta todo»)
 
-> **Para una sesión nueva: esto es lo que está EN CURSO en el código.** El detalle de cada
-> decisión vive en `registro-decisiones.md` (D104–D117). Verificar SIEMPRE con
-> `pnpm typecheck && pnpm test` en la raíz (hoy: 8/8 · 8/8) + build del cliente. Los cambios
-> están en el working tree (Claude no commitea; Carlos decide).
+> **F1 cumplió sus criterios de SALIDA (doc 24):** paridad (D113) · locomoción COMPLETA en red —
+> caminar/correr/saltar/**nadar** — sobre el Reino Verde (mundo circular finito 2,5 km + anillo de niebla,
+> D152) · **fps/feel confirmados por Carlos**. La fundación de red/render/terreno es de nivel industria
+> (tick fijo autoritativo, predicción+reconciliación, netcode WebRTC con lag-comp D148, workers, SSPR).
+>
+> **Coletazos DIFERIDOS por decisión (no bloquean F1 ni el arranque de F2):** sonido → **fase F1.5**
+> (P-F1a) · **Electron** → sesión dedicada (P-F1c) · pulido 🟠 (luz plana de día P-A2 · geomorph del
+> terreno P-T8) · opcionales (falloff de ALTURA del terreno hacia la niebla; cascadas P5) · STUN/TURN
+> del canal WebRTC para prod (P-T9, se decide en F2). **SIGUIENTE FASE: F2 — combate** (doc 24 §2).
+>
+> Verificar SIEMPRE con `pnpm typecheck && pnpm test` en la raíz + build del cliente + `pnpm verify` en
+> game-server. Claude NO commitea; Carlos decide. (Historial de cómo se construyó F1: abajo y en D104–D152.)
 
 **✅ HECHO Y CONFIRMADO (ojos de Carlos):**
 - **Gate de paridad visual** (D113): El Mundo se reconoce en Polyheim.
@@ -148,17 +156,15 @@ Electron (D106). Luego **F2** (combate/parry EN RED — el riesgo nº1 de diseñ
 - ~~✅ **P-T5. Región inicial** — RESUELTA (→ G6): NA-Este/Miami única al
   lanzamiento (Colombia ~50–80 ms); multi-región post-v1 si la población paga.~~
 - 🟢 **P-T6. Costos de infraestructura aceptables/mes.**
-- 🟠 **P-F1a. SONIDO AMBIENTE del mundo (D102) — BLOQUEADO POR ASSETS (D151, S10).** F1 lo lista
-  como must-have, pero NO hay sistema de audio ni archivos de sonido en el repo. Para portarlo hacen
-  falta los assets de OSIA (viento/ambiente/agua) o nuevos. Decidir: ¿se copian de OSIA?, ¿PositionalAudio
-  de Three (espacial) o un lecho estéreo?, ¿el agua/ríos suenan por proximidad? Sin assets no se codea.
-- 🔴 **P-F1b. SEMILLA-MADRE + MÁSCARA CIRCULAR del P1 (D99) vs MUNDO INFINITO (F4) — CONFLICTO (D151).**
-  D99 pide «máscara circular con falloff hacia el anillo de niebla», diseñada para un piso ACOTADO. Pero
-  F4 (S4.1) hizo el mundo **INFINITO** (se quitó el clamp de radio). Implementar la máscara REVERTIRÍA esa
-  decisión — es reabrir diseño desde el código, prohibido en silencio (CLAUDE.md). Decidir con Carlos: ¿el
-  Reino Verde es infinito (D99 queda obsoleto para F1, se archiva) o acotado con anillo de niebla (se revive
-  la máscara y se registra la reversión de F4)? La «semilla-madre por piso» también implica MÚLTIPLES pisos
-  = arquitectura de fase posterior. Bloquea marcar F1 «LISTO» hasta decidirse.
+- 🟠 **P-F1a. SONIDO AMBIENTE → MOVIDO A FASE F1.5 (decisión de Carlos, S10).** Ya NO es parte de F1: se
+  hace una **fase F1.5 dedicada** a la infraestructura de audio (para que cada acción nueva a partir de ahí
+  tenga su sonido). Sigue bloqueado por ASSETS (no hay audio en el repo): al abrir F1.5 hay que decidir de
+  dónde salen (OSIA o nuevos), PositionalAudio espacial vs lecho estéreo, y qué suena por proximidad.
+- ~~✅ **P-F1b. MUNDO CIRCULAR vs INFINITO — RESUELTA (D152, S10).** Carlos: «ningún mundo es infinito,
+  todos tienen radio definido, son mundos circulares». Se corrigió el «mundo infinito» de F4 hacia lo YA
+  decidido (D44: P1 = radio 2,5 km; D49: borde = anillo de niebla + empuje suave). IMPLEMENTADO: frontera
+  suave server-authoritative + anillo de niebla en todos los materiales del mundo, confirmado por ojos. La
+  «semilla-madre por piso» sí es multi-piso (fase posterior); para F1 (un piso) basta la seed actual.~~
 - 🟠 **P-F1c. WRAPPER ELECTRON (D106) — necesita DECISIONES + no verificable en esta sesión (D151).** Andamiaje
   listo para hacer, pero requiere: ¿arranca en fullscreen o ventana (y tamaño)?, ¿título/ícono?, ¿auto-update
   ya o post-alpha?, y no se puede verificar que lanza sin un display. Es aditivo (no bloquea arrancar F2). Se

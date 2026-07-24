@@ -1,10 +1,13 @@
 # CLAUDE.md — Reglas de trabajo en «POLYHEIM ONLINE»
 
 > Proyecto: **Polyheim Online** — el juego serio derivado del prototipo
-> OSIA/El Mundo. **Fase actual: F1 — FUNDACIONES DE CÓDIGO (desde S4, D104).**
-> La biblia de diseño está COMPLETA (27/27 docs con base aprobada; F0 cerrada
-> en S3): ahora SÍ se programa, siguiendo el roadmap (doc 24) y el TDD (doc 22).
-> Este archivo es vinculante. Léelo al inicio de CADA sesión.
+> OSIA/El Mundo. **F1 — FUNDACIONES DE CÓDIGO: ✅ CERRADA (S10, D153) — medida y aprobada por Carlos.**
+> **Fase actual: F2 — EL CORAZÓN DEL COMBATE (por arrancar).** La biblia de diseño está COMPLETA (27/27
+> docs con base aprobada; F0 cerrada en S3): se programa siguiendo el roadmap (doc 24) y el TDD (doc 22).
+> Este archivo es vinculante. Léelo al inicio de CADA sesión. **NOTA:** el «Protocolo de F1» de abajo
+> queda como HISTORIAL + reglas que PERSISTEN (D114 investigar-antes, D117 elementos naturales, D120
+> gotchas del cliente, honestidad de estado…); el protocolo específico de F2 se escribe al arrancar su
+> diseño. Coletazos diferidos de F1 (no bloquean F2): sonido → fase F1.5 · Electron → sesión dedicada.
 
 ## ⚡ Protocolo de F1 (la fase de código — desde S4)
 
