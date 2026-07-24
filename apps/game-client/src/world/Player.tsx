@@ -88,6 +88,10 @@ function obstaclesAround(seed: number, x: number, z: number): readonly Obstacle[
  */
 const INPUT_SEND_HZ = 60;
 const SEND_INTERVAL_S = 1 / INPUT_SEND_HZ;
+// Ventana de BUFFER de input de combate (D160, research D114: 0.2–0.5 s): un tap encolado durante un
+// lockout que no alcanza a ejecutarse en este tiempo se DESCARTA (no un golpe fantasma tardío). El HOLD
+// (clic mantenido) NO expira: el jugador lo sostiene a propósito hasta poder cargar.
+const INPUT_BUFFER_MS = 250;
 
 export default function Player() {
   const group = useRef<THREE.Group>(null);
@@ -126,6 +130,11 @@ export default function Player() {
   // decide ligero (soltar antes de `chargeMs`) o fuerte (soltar después). Es anticipación VISUAL local: el
   // server solo recibe el ATTACK ya resuelto al soltar (research D114, refutada la FSM-de-carga-en-server).
   const charge = useRef({ active: false, startMs: 0, nextLight: ActionKind.LIGHT1 as number }).current;
+  // BUFFER de input de combate (D160): el clic se guarda como INTENCIÓN CRUDA y se DRENA por frame en cuanto
+  // el personaje puede actuar (`canChainInto`) → permisivo con los timings (research D114: buffer 0.2–0.5 s).
+  // Mantener el clic durante un ligero SÍ arranca la carga al terminar; un tap durante el lockout se ENCOLA.
+  // leftPressMs/leftReleaseMs = −1 sin intención pendiente. parryMs = −1 sin parry en cola.
+  const combatIn = useRef({ leftDown: false, leftPressMs: -1, leftReleaseMs: -1, parryMs: -1 }).current;
   // Input a tasa fija (M4): dt acumulado aún no enviado + preview local de ese tramo.
   const sendAccum = useRef(0);
   const preview = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, stamina: STAMINA_MAX, dashT: 0 }).current;
@@ -182,75 +191,57 @@ export default function Player() {
   // = PARRY (al presionar; cancela una carga en curso). El PRIMER clic solo CAPTURA el pointer lock (no
   // ataca). La carga es anticipación VISUAL local (research D114): al SOLTAR se decide y se predice el golpe
   // + se envía el ATTACK ya resuelto (el server valida, G1/D103). Silenciado por chat/menú.
+  // Los handlers SOLO registran la INTENCIÓN cruda (D160): no deciden ni disparan aquí (eso lo hace el
+  // drenado por frame en useFrame, que reintenta hasta que `canChainInto` deja actuar). Así, presionar
+  // durante un ligero no se PIERDE: se encola y sale apenas termina. Silenciado por chat/menú.
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
       if (document.pointerLockElement !== dom) return; // el clic que captura el lock no ataca
       if (isChatTyping() || isMenuOpen()) return;
       const now = performance.now();
       if (e.button === 0) {
-        // CLIC IZQUIERDO: arranca la CARGA (aún NO ataca — se resuelve al soltar). Muestra el arma quieta.
-        if (charge.active) return;
-        if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return;
-        if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
-        if (now > action.chainDeadline) action.chainPos = 0; // expiró la persistencia → reinicia en el 1.º
-        charge.active = true;
-        charge.startMs = now;
-        charge.nextLight = nextChainAction(DEFAULT_WEAPON, action.chainPos).kind; // el ligero que tocaría (NO avanza aún)
-        action.kind = ActionKind.NONE; // cancela el swing previo; la pose de carga toma el arma
-        action.elapsedMs = 0;
+        // CLIC IZQUIERDO: intención de ataque. SIEMPRE re-marca el press (el más reciente gana → un hold nunca
+        // se pierde detrás de un tap encolado); el estado de «mantenido» lo lleva `leftDown` (físico). El
+        // tap intermedio que se pisa al spamear más rápido que la cadena es correcto perderlo (no se puede
+        // atacar más rápido que el frame-data). ligero/fuerte se decide al SOLTAR por la duración física.
+        combatIn.leftDown = true;
+        combatIn.leftPressMs = now;
+        combatIn.leftReleaseMs = -1;
       } else if (e.button === 2) {
-        // CLIC DERECHO: PARRY (al presionar). Prioridad defensiva: ABORTA una carga en curso (Carlos S11).
-        if (charge.active) charge.active = false;
-        if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return;
-        if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
-        action.kind = ActionKind.PARRY;
-        action.elapsedMs = 0;
-        action.lastAttack = now;
-        net.sendAttack(2); // botón 2 = parry
+        combatIn.parryMs = now; // CLIC DERECHO: encola un PARRY (prioridad defensiva; drena antes que el izq)
       }
     };
-    // SOLTAR el clic izquierdo = ejecutar. En `window` para capturar el release aunque el puntero salga del
-    // canvas. Soltar antes del umbral = ligero (avanza cadena); después = fuerte (reinicia cadena).
     const onMouseUp = (e: MouseEvent) => {
-      if (e.button !== 0 || !charge.active) return;
-      charge.active = false;
-      const now = performance.now();
-      if (now - charge.startMs >= DEFAULT_WEAPON.chargeMs) {
-        action.kind = ActionKind.HEAVY; // FUERTE: el finalizador reinicia la cadena (Carlos S11)
-        action.chainPos = 0;
-        net.sendAttack(1);
-      } else {
-        const { kind, nextPos } = nextChainAction(DEFAULT_WEAPON, action.chainPos); // = charge.nextLight
-        action.kind = kind;
-        action.chainPos = nextPos;
-        action.chainDeadline = now + DEFAULT_WEAPON.chainWindowMs;
-        net.sendAttack(0);
+      if (e.button === 0) {
+        combatIn.leftDown = false; // fin del mantenido físico → el drenado resolverá ligero/fuerte por duración
+        combatIn.leftReleaseMs = performance.now();
       }
-      action.elapsedMs = 0;
-      action.lastAttack = now;
     };
     const onContextMenu = (e: Event) => e.preventDefault(); // el clic derecho parrea, no abre el menú
-    // Perder el foco / el pointer lock mientras se mantiene el clic: cancelar la carga (el mouseup podría no
-    // llegar) → ni golpe fantasma ni carga atascada.
-    const cancelCharge = () => {
+    // Perder foco / pointer lock: descarta las intenciones crudas y la carga (ni golpe fantasma ni carga atascada).
+    const clearCombatIn = () => {
+      combatIn.leftDown = false;
+      combatIn.leftPressMs = -1;
+      combatIn.leftReleaseMs = -1;
+      combatIn.parryMs = -1;
       charge.active = false;
     };
     const onLockChange = () => {
-      if (document.pointerLockElement !== dom) charge.active = false;
+      if (document.pointerLockElement !== dom) clearCombatIn();
     };
     dom.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     dom.addEventListener('contextmenu', onContextMenu);
-    window.addEventListener('blur', cancelCharge);
+    window.addEventListener('blur', clearCombatIn);
     document.addEventListener('pointerlockchange', onLockChange);
     return () => {
       dom.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       dom.removeEventListener('contextmenu', onContextMenu);
-      window.removeEventListener('blur', cancelCharge);
+      window.removeEventListener('blur', clearCombatIn);
       document.removeEventListener('pointerlockchange', onLockChange);
     };
-  }, [dom, net, action, charge]);
+  }, [dom, net, action, charge, combatIn]);
 
   // Teclas NATIVAS extra: C = zoom (mantener, estilo OptiFine); Espacio×2 = volar (solo en modo god).
   useEffect(() => {
@@ -535,6 +526,76 @@ export default function Player() {
     // Animación procedural (M3): giro con damping, bob de paso, lean, manto y chispa — desde la
     // velocidad del estado que se RENDERIZA (reconciliación + preview), no desde el input crudo.
     stepAvatarMotion(motion, parts.current, preview.vx, preview.vz, targetHeading, delta, reduced);
+
+    // --- DRENADO del BUFFER de combate (D160): resuelve las intenciones crudas EN CUANTO se puede actuar ---
+    // Por qué por frame y no en el evento: al mantener/soltar el clic durante un ligero, el flanco ya pasó;
+    // reintentar por frame deja que la carga/golpe salga apenas el ligero deja de ser comprometido. El parry
+    // tiene prioridad (drena primero y aborta la carga). `canChainInto` con NONE = libre → siempre actuable.
+    {
+      const nowC = performance.now();
+      const actionable =
+        canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs) &&
+        nowC - action.lastAttack >= DEFAULT_WEAPON.slashCooldownMs;
+      // 1) PARRY encolado (defensivo, prioridad). Expira si no logra ejecutarse dentro de la ventana.
+      if (combatIn.parryMs >= 0) {
+        if (nowC - combatIn.parryMs > INPUT_BUFFER_MS) {
+          combatIn.parryMs = -1;
+        } else if (actionable) {
+          combatIn.leftPressMs = -1; // el parry ABORTA cualquier intención/carga izquierda
+          combatIn.leftReleaseMs = -1;
+          charge.active = false;
+          action.kind = ActionKind.PARRY;
+          action.elapsedMs = 0;
+          action.lastAttack = nowC;
+          net.sendAttack(2);
+          combatIn.parryMs = -1;
+        }
+      }
+      // 2) CLIC IZQUIERDO (carga/tap). Solo si no hay parry en cola. Hold-vivo vs soltado lo dice `leftDown`
+      //    (el botón FÍSICO), NO `leftReleaseMs` (que puede ser rancio de un ciclo previo). La decisión
+      //    ligero/fuerte usa la duración FÍSICA (release − press), así lo mantenido durante el lockout cuenta.
+      if (combatIn.parryMs < 0 && combatIn.leftPressMs >= 0) {
+        if (combatIn.leftDown) {
+          // MANTENIDO ahora mismo → CARGA. Al poder actuar, timer desde el press físico (refleja el lockout).
+          if (actionable) {
+            if (nowC > action.chainDeadline) action.chainPos = 0;
+            action.kind = ActionKind.NONE; // consume/cancela el swing previo; la pose de carga toma el arma
+            action.elapsedMs = 0;
+            charge.active = true;
+            charge.startMs = combatIn.leftPressMs;
+            charge.nextLight = nextChainAction(DEFAULT_WEAPON, action.chainPos).kind;
+          } else {
+            charge.active = false; // aún comprometido: el hold ESPERA (no expira; el jugador lo sostiene)
+          }
+        } else if (actionable) {
+          // Ya soltó y se puede actuar → ejecuta por duración: ≥ chargeMs = FUERTE (reinicia cadena); si no = ligero.
+          if (combatIn.leftReleaseMs - combatIn.leftPressMs >= DEFAULT_WEAPON.chargeMs) {
+            action.kind = ActionKind.HEAVY;
+            action.chainPos = 0;
+            net.sendAttack(1);
+          } else {
+            if (nowC > action.chainDeadline) action.chainPos = 0; // expiró la persistencia
+            const { kind, nextPos } = nextChainAction(DEFAULT_WEAPON, action.chainPos);
+            action.kind = kind;
+            action.chainPos = nextPos;
+            action.chainDeadline = nowC + DEFAULT_WEAPON.chainWindowMs;
+            net.sendAttack(0);
+          }
+          action.elapsedMs = 0;
+          action.lastAttack = nowC;
+          charge.active = false;
+          combatIn.leftPressMs = -1;
+          combatIn.leftReleaseMs = -1;
+        } else {
+          // Soltado pero aún comprometido: el tap ESPERA (buffered) y expira tras la ventana (sin golpe fantasma).
+          charge.active = false;
+          if (nowC - combatIn.leftReleaseMs > INPUT_BUFFER_MS) {
+            combatIn.leftPressMs = -1;
+            combatIn.leftReleaseMs = -1;
+          }
+        }
+      }
+    }
 
     // Acción de combate (F2·A, D154/D159): la CARGA (mantener clic izq) tiene prioridad visual sobre el
     // swing. Cargando → pose de carga (quieta en el ligero; sube al windup pasado el umbral). Si no →
