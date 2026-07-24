@@ -51,8 +51,10 @@ export const SEASON_STRENGTH: Record<SeasonSurface, number> = {
   // el pasto real se apaga hacia oliva/pajizo pero sigue VERDE (pedido de Carlos).
   grass: 0.85,
   // El AGUA (S4.3/D116) respira la estación como todo lo natural (D117): el color base lo pone el BIOMA
-  // (3 familias, `waterBaseAt`), y la estación lo desplaza con esta fuerza (moderada, deja mandar al bioma).
-  water: 0.3,
+  // (`waterBaseAt`), y la estación lo desplaza con esta fuerza. SUBIDA 0.3→0.4 (S10, Carlos): a 0.3 el cambio
+  // quedaba tapado por el reflejo (sin estación) + los tintes de temporada muy parecidos entre sí; 0.4 lo hace
+  // perceptible con reflejos sin borrar la identidad del bioma. Confirmado a ojos con un test de fucsia.
+  water: 0.4,
 };
 
 export type SeasonKeyframe = { t: number; season: Season };
@@ -66,7 +68,7 @@ export const SEASONS: Record<SeasonId, Season> = {
       ground: hexToRGB('#2a6d36'),
       foliage: hexToRGB('#288a17'),
       grass: hexToRGB('#379a41'),
-      water: hexToRGB('#3f8a92'), // teal fresco de deshielo
+      water: hexToRGB('#4a9b8a'), // teal verde y vivo — deshielo, la vida que vuelve
     },
   },
   verano: {
@@ -77,7 +79,7 @@ export const SEASONS: Record<SeasonId, Season> = {
       ground: hexToRGB('#285731'),
       foliage: hexToRGB('#2c6b3a'),
       grass: hexToRGB('#2f7c3c'),
-      water: hexToRGB('#2f7d8a'), // azul-teal más hondo de verano
+      water: hexToRGB('#2c6f9c'), // azul hondo y limpio — lago claro de verano
     },
   },
   otono: {
@@ -89,7 +91,7 @@ export const SEASONS: Record<SeasonId, Season> = {
       // El follaje sí se dora; el pasto solo se APAGA hacia oliva (verde con un toque ámbar).
       foliage: hexToRGB('#b0912a'),
       grass: hexToRGB('#5f7530'),
-      water: hexToRGB('#41707a'), // teal más gris/turbio de otoño
+      water: hexToRGB('#4a6b5c'), // teal con un toque oliva/tánico — hojas en descomposición, turbio
     },
   },
   invierno: {
