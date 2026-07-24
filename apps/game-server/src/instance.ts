@@ -8,6 +8,11 @@
 
 import {
   applyMovement,
+  ActionKind,
+  actionDone,
+  canChainInto,
+  nextChainAction,
+  DEFAULT_WEAPON,
   INSTANCE_CAPACITY,
   AOI_ENTER_M,
   AOI_EXIT_M,
@@ -24,6 +29,7 @@ import {
   type WaterSampler,
   type MoveState,
   type Obstacle,
+  type WeaponDef,
 } from '@polyheim/shared';
 import { treeCollidersNearInto } from '@polyheim/terrain';
 
@@ -51,6 +57,14 @@ export type EntityRuntime = {
    *  a lo que el atacante veía (interp delay + RTT/2, cap LAG_COMP_MAX_MS) — patrón Valve/Overwatch. */
   history: { t: number; x: number; z: number; y: number }[];
   historyHead: number; // índice del PRÓXIMO slot a escribir (el anillo pisa el más viejo)
+  /** CADENA LIGERA (F2·A, D155/D156/A7): posición del PRÓXIMO golpe + instante (simTime, ms) en que la
+   *  cadena reinicia si no se ataca (persistencia `weapon.chainWindowMs`). Server-only. */
+  chainPos: number;
+  chainDeadlineMs: number;
+  /** ARMA equipada (F2·A: la misma para todos, DEFAULT_WEAPON; la selección por jugador llega en F3). */
+  weapon: WeaponDef;
+  /** simTime (ms) del último ataque aceptado — para el cooldown mínimo entre golpes (`weapon.slashCooldownMs`). */
+  lastAttackMs: number;
   // La gracia de coyote/buffer del salto (airTime/jumpBuffer/jumpHeld) vive en `state` (EntityState) y VIAJA
   // por red desde v11 (D115 P4): la reconciliación del cliente la siembra del ANCLA en vez de reconstruir
   // Infinity → sin pop cuando el ancla está en el aire. `grounded` se sigue derivando cada tick; y/vy también viajan.
@@ -128,7 +142,7 @@ export class Instance {
     const history: EntityRuntime['history'] = [];
     for (let i = 0; i < HISTORY_LEN; i++) history.push({ t: this.simTimeMs, x: spawn.x, z: spawn.z, y });
     const rt: EntityRuntime = {
-      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false },
+      state: { id, handle, accentColor, x: spawn.x, z: spawn.z, yaw: 0, vx: 0, vz: 0, y, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, swimming: false, actionKind: ActionKind.NONE, actionElapsedMs: 0 },
       inputs: [],
       lastSeq: 0,
       maxQueuedSeq: 0,
@@ -139,6 +153,10 @@ export class Instance {
       dirty: true,
       history,
       historyHead: 0,
+      chainPos: 0,
+      chainDeadlineMs: 0,
+      weapon: DEFAULT_WEAPON,
+      lastAttackMs: 0,
     };
     this.entities.set(id, rt);
     return rt;
@@ -244,6 +262,19 @@ export class Instance {
     // slot t=N guarda el estado que el tick N produjo — lo que un cliente puede haber VISTO).
     // También quieto: el rewind de F2 debe encontrar el instante aunque el blanco no se moviera.
     for (const rt of this.entities.values()) {
+      // ── ACCIÓN de combate (F2·A, D154): la acción progresa CADA tick, haya o no inputs (una vez
+      //    empezada corre sola). Avanza en ms (TICK_MS) y vuelve a NONE al superar su duración total.
+      //    Mientras está en curso, la entidad viaja en el DELTA (dirty) para que el cliente vea el swing
+      //    avanzar. La FASE (startup/active/recovery) se deriva en cliente/servidor con actionPhaseAt.
+      //    (F2·B: el arranque sub-tick por timestamp del input + la resolución de golpes en la fase ACTIVE.)
+      if (rt.state.actionKind !== ActionKind.NONE) {
+        rt.state.actionElapsedMs += TICK_MS;
+        if (actionDone(rt.weapon, rt.state.actionKind, rt.state.actionElapsedMs)) {
+          rt.state.actionKind = ActionKind.NONE;
+          rt.state.actionElapsedMs = 0;
+        }
+        rt.dirty = true;
+      }
       const slot = rt.history[rt.historyHead]!;
       slot.t = this.simTimeMs;
       slot.x = rt.state.x;
@@ -278,6 +309,31 @@ export class Instance {
     const yaw = raw >= -Math.PI - 1e-6 && raw <= Math.PI + 1e-6 ? raw : Math.atan2(Math.sin(raw), Math.cos(raw));
     rt.maxQueuedSeq = msg.seq;
     rt.inputs.push({ seq: msg.seq, f: msg.f, r: msg.r, yaw, dt, sprint: msg.sprint, jump: msg.jump });
+  }
+
+  /**
+   * Encola un ATAQUE de combate (F2·A, D154/D155) — PUERTA ÚNICA, como `enqueueInput`: el server decide
+   * la acción y su timing; el cliente solo PIDE (G1/D103: jamás manda daño ni frames). CADENA LIGERA:
+   * se acepta si la entidad está libre O cancelando el RECOVERY del golpe actual (`canChainInto`) → clics
+   * rápidos fluyen L1→L2→L3; NO se puede cancelar startup/active (respeta el frame-data). La posición de
+   * la cadena persiste CHAIN_WINDOW_MS (D31/A7): pasado ese tiempo sin atacar, reinicia en L1. El inicio
+   * se difunde sí o sí (`dirty`, delta-skip D148). El fuerte/dash/parry llegan en incrementos siguientes.
+   */
+  enqueueAttack(id: EntityId, msg: { button: number; dtMs: number }): void {
+    const rt = this.entities.get(id);
+    if (!rt) return;
+    if (msg.button !== 0) return; // F2·A: solo el ligero (fuerte reservado)
+    const wpn = rt.weapon;
+    if (this.simTimeMs - rt.lastAttackMs < wpn.slashCooldownMs) return; // cooldown mínimo entre golpes
+    if (!canChainInto(wpn, rt.state.actionKind, rt.state.actionElapsedMs)) return; // ocupado en startup/active
+    if (this.simTimeMs > rt.chainDeadlineMs) rt.chainPos = 0; // expiró la persistencia → reinicia en el 1.º
+    const { kind, nextPos } = nextChainAction(wpn, rt.chainPos);
+    rt.state.actionKind = kind;
+    rt.state.actionElapsedMs = 0;
+    rt.chainPos = nextPos;
+    rt.chainDeadlineMs = this.simTimeMs + wpn.chainWindowMs;
+    rt.lastAttackMs = this.simTimeMs;
+    rt.dirty = true;
   }
 
   /**
@@ -415,6 +471,8 @@ export class Instance {
             airTime: e.state.airTime, // gracia del salto (v11): viaja para reconciliar sin pop
             jumpBuffer: e.state.jumpBuffer,
             jumpHeld: e.state.jumpHeld,
+            actionKind: e.state.actionKind, // v14: acción de combate (F2·A, D154)
+            actionElapsedMs: e.state.actionElapsedMs,
           };
         } else {
           slot.id = e.state.id;
@@ -432,6 +490,8 @@ export class Instance {
           slot.airTime = e.state.airTime; // gracia del salto (v11)
           slot.jumpBuffer = e.state.jumpBuffer;
           slot.jumpHeld = e.state.jumpHeld;
+          slot.actionKind = e.state.actionKind; // v14: acción de combate (F2·A, D154)
+          slot.actionElapsedMs = e.state.actionElapsedMs;
         }
         n++;
       }

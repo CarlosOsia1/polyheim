@@ -4,6 +4,7 @@ import type { MutableRefObject } from 'react';
 import type * as THREE from 'three';
 import { WORLD_COLORS } from './worldColors';
 import type { AvatarParts } from './avatarMotion';
+import { BLADE_BASE_Y, BLADE_TIP_Y } from './avatarCombat';
 
 /**
  * AvatarMesh — el cuerpo visual del avatar celestial (manto + cabeza + chispa).
@@ -55,6 +56,28 @@ export default function AvatarMesh({
           flatShading
         />
       </mesh>
+      {/* ARMA (F2·A, D154/D155) — placeholder honesto: sin rig ni asset de ataque. El grupo pivota en el
+          HOMBRO (no en la mano): así el swing viaja en un ARCO amplio (no una «cachetada» — feedback de
+          Carlos). La hoja apunta a +Y desde el hombro (guarda a ~BASE, punta a ~TIP). Invisible en reposo;
+          `avatarCombat` la muestra y la orienta durante la acción, y SwordTrail traza su filo. */}
+      <group
+        ref={(g: THREE.Group | null) => {
+          if (partsRef) partsRef.current.weapon = g;
+        }}
+        position={[0.12, 1.32, 0]}
+        visible={false}
+      >
+        {/* guarda / cruz */}
+        <mesh position={[0, BLADE_BASE_Y - 0.03, 0]} castShadow>
+          <boxGeometry args={[0.34, 0.07, 0.09]} />
+          <meshStandardMaterial color={WORLD_COLORS.champan} flatShading roughness={0.4} metalness={0.6} />
+        </mesh>
+        {/* hoja: de la guarda a la punta */}
+        <mesh position={[0, (BLADE_BASE_Y + BLADE_TIP_Y) / 2, 0]} castShadow>
+          <boxGeometry args={[0.07, BLADE_TIP_Y - BLADE_BASE_Y, 0.13]} />
+          <meshStandardMaterial color={WORLD_COLORS.marfil} flatShading roughness={0.3} metalness={0.55} />
+        </mesh>
+      </group>
     </group>
   );
 }

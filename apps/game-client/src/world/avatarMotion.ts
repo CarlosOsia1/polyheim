@@ -53,6 +53,10 @@ export type AvatarParts = {
   body: THREE.Group | null;
   cloak: THREE.Mesh | null;
   spark: THREE.Mesh | null;
+  /** ARMA (F2·A, D154): el filo del swing. Vive en el grupo EXTERIOR (gira con el heading del cuerpo).
+   *  Invisible en reposo; `avatarCombat` lo muestra y lo hace describir el arco durante la acción.
+   *  Opcional: no todo consumidor de la animación de locomoción cablea el arma. */
+  weapon?: THREE.Object3D | null;
 };
 
 /** Estado mutable por avatar (una instancia por Player/RemoteAvatar; sin alloc por frame). */

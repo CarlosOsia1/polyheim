@@ -26,6 +26,7 @@ import {
   type HelloMsg,
   type InputMsg,
   type DebugTpMsg,
+  type AttackMsg,
   type ChatSendMsg,
   type VoiceSignalMsg,
   type VoiceStateMsg,
@@ -115,6 +116,9 @@ async function onMessage(world: World, conn: Conn, raw: Uint8Array): Promise<voi
       break;
     case C2S.DEBUG_TP:
       onDebugTp(world, conn, msg);
+      break;
+    case C2S.ATTACK:
+      onAttack(world, conn, msg);
       break;
     case C2S.PING:
       send(conn.ws, { op: S2C.PONG, t: msg.t, serverTime: Date.now() });
@@ -258,6 +262,13 @@ function onInput(world: World, conn: Conn, msg: InputMsg): void {
   if (conn.entityId === null) return;
   // Validación/anti-cheat/dedup viven en la PUERTA ÚNICA (D148): la misma para WS y datachannel.
   world.hub.enqueueInput(conn.entityId, msg);
+}
+
+/** COMBATE (F2·A, D154): el cliente PIDE atacar; la PUERTA ÚNICA `enqueueAttack` decide la acción y
+ *  su timing (G1/D103: el server es la autoridad — el cliente jamás manda daño ni frames). */
+function onAttack(world: World, conn: Conn, msg: AttackMsg): void {
+  if (conn.entityId === null) return;
+  world.hub.enqueueAttack(conn.entityId, msg);
 }
 
 /** DEBUG (D152, SOLO DEV): teletransporta la entidad a (x,z). IGNORADO en producción. Reubica, re-pega al

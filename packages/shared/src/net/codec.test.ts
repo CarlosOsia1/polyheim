@@ -69,6 +69,13 @@ test('round-trip DEBUG_TP (D152: teleport de dev)', () => {
   assert.equal(decode(encode({ op: C2S.DEBUG_TP, x: NaN, z: 0 } as never)), null);
 });
 
+test('round-trip ATTACK (F2·A, D154: evento discreto de ataque de combate)', () => {
+  const light = { op: C2S.ATTACK, button: 0, dtMs: 8.3 };
+  assert.deepEqual(decode(encode(light as never)), light);
+  // dtMs no finito envenena el timing → frame rechazado en el borde (misma regla que INPUT).
+  assert.equal(decode(encode({ op: C2S.ATTACK, button: 0, dtMs: NaN } as never)), null);
+});
+
 test('round-trip RTC_SIGNAL C2S/S2C (D148: signaling del canal de juego)', () => {
   const offer = { op: C2S.RTC_SIGNAL, kind: 1, payload: '{"sdp":"v=0..."}' };
   assert.deepEqual(decode(encode(offer as never)), offer);
@@ -89,7 +96,7 @@ test('round-trip WELCOME y DELTA con entidades', () => {
     tickHz: 20,
     worldSeed: 1337,
     entities: [
-      { id: asEntityId(1), handle: 'carlos', accentColor: '#CBB89A', x: 0, z: 6, yaw: 0, vx: 0, vz: -1.25, y: 12.5, vy: 3.25, grounded: false, airTime: 0.05, jumpBuffer: Infinity, jumpHeld: true, swimming: true },
+      { id: asEntityId(1), handle: 'carlos', accentColor: '#CBB89A', x: 0, z: 6, yaw: 0, vx: 0, vz: -1.25, y: 12.5, vy: 3.25, grounded: false, airTime: 0.05, jumpBuffer: Infinity, jumpHeld: true, swimming: true, actionKind: 1, actionElapsedMs: 250 },
     ],
     atmosphere: { biome: 'bosque-celeste', weather: { kind: 'despejado', intensity: 0 } },
     serverTime: 1_700_000_000_000,
@@ -101,7 +108,7 @@ test('round-trip WELCOME y DELTA con entidades', () => {
     op: S2C.DELTA,
     tick: 100,
     ackSeq: 42,
-    entities: [{ id: asEntityId(1), x: 1.2, z: 5.5, yaw: 0.3, vx: 4.4, vz: -0.75, y: 1.875, vy: -6.5, grounded: false, airTime: 0.12, jumpBuffer: 0.04, jumpHeld: false, swimming: false }],
+    entities: [{ id: asEntityId(1), x: 1.2, z: 5.5, yaw: 0.3, vx: 4.4, vz: -0.75, y: 1.875, vy: -6.5, grounded: false, airTime: 0.12, jumpBuffer: 0.04, jumpHeld: false, swimming: false, actionKind: 0, actionElapsedMs: 0 }],
   };
   assert.deepEqual(decode(encode(delta)), delta);
 });
@@ -162,6 +169,8 @@ test('round-trip ENTITY_JOIN / ENTITY_LEAVE / BYE', () => {
       jumpBuffer: Infinity,
       jumpHeld: false,
       swimming: false,
+      actionKind: 0,
+      actionElapsedMs: 0,
     },
   };
   assert.deepEqual(decode(encode(join)), join);

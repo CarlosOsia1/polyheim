@@ -6,6 +6,11 @@ import { useKeyboardControls } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   applyMovement,
+  ActionKind,
+  actionDone,
+  canChainInto,
+  nextChainAction,
+  DEFAULT_WEAPON,
   MAX_INPUT_DT_S,
   WORLD_OBSTACLES,
   WORLD_RADIUS,
@@ -23,11 +28,13 @@ import { isGod } from './godMode';
 import { stepFlight, FLY_DOUBLE_TAP_MS, type FlyState, type FlyInput } from './flight';
 import { zoomedFovDeg, sensScaleForFov, ZOOM_LAMBDA } from './zoom';
 import { createAvatarMotionState, stepAvatarMotion, type AvatarParts } from './avatarMotion';
+import { applyWeaponPose } from './avatarCombat';
 import { occludedCameraDistance } from './cameraOcclusion';
 import { setCameraRay } from './cameraRay';
 import { localPlayer } from './localPlayer';
 import { swimDebug } from './swimDebug';
 import AvatarMesh from './AvatarMesh';
+import SwordTrail from './SwordTrail';
 
 /**
  * Player — el avatar local de OSIA (S0.3 + S0.5).
@@ -107,8 +114,12 @@ export default function Player() {
   // v10 (D115): + eje VERTICAL (y/vy/grounded/coyote/buffer) para predecir el salto igual que el server.
   const recon = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false }).current;
   // Animación procedural (M3): partes del cuerpo + estado de la marcha (sin alloc por frame).
-  const parts = useRef<AvatarParts>({ outer: null, body: null, cloak: null, spark: null });
+  const parts = useRef<AvatarParts>({ outer: null, body: null, cloak: null, spark: null, weapon: null });
   const motion = useRef(createAvatarMotionState()).current;
+  // Acción de combate PREDICHA (F2·A, D154/D155): kind + ms transcurridos + estado de CADENA (posición
+  // del próximo golpe + deadline de persistencia). Se predice LOCAL para feedback INMEDIATO (como el
+  // movimiento); el server la resuelve autoritativo con la MISMA lógica pura (canChainInto/nextChainAction).
+  const action = useRef({ kind: ActionKind.NONE as number, elapsedMs: 0, chainPos: 0, chainDeadline: 0, lastAttack: 0 }).current;
   // Input a tasa fija (M4): dt acumulado aún no enviado + preview local de ese tramo.
   const sendAccum = useRef(0);
   const preview = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false }).current;
@@ -156,6 +167,31 @@ export default function Player() {
       document.removeEventListener('mousemove', onMove);
     };
   }, [dom]);
+
+  // COMBATE (F2·A, D154/D155): clic izquierdo = ataque de la CADENA ligera (L1→L2→L3). El PRIMER clic
+  // solo CAPTURA el pointer lock (aún no bloqueado) → no ataca; ya bloqueado, cada clic avanza la cadena.
+  // Se acepta si está libre O cancelando el recovery (canChainInto, espejo del server); la posición
+  // persiste CHAIN_WINDOW_MS. Silenciado por chat/menú. Predicción LOCAL inmediata + envío.
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return; // solo botón izquierdo
+      if (document.pointerLockElement !== dom) return; // el clic que captura el lock no ataca
+      if (isChatTyping() || isMenuOpen()) return;
+      const now = performance.now();
+      if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return; // cooldown mínimo entre golpes
+      if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
+      if (now > action.chainDeadline) action.chainPos = 0; // expiró la persistencia → reinicia en el 1.º
+      const { kind, nextPos } = nextChainAction(DEFAULT_WEAPON, action.chainPos);
+      action.kind = kind;
+      action.elapsedMs = 0;
+      action.chainPos = nextPos;
+      action.chainDeadline = now + DEFAULT_WEAPON.chainWindowMs;
+      action.lastAttack = now;
+      net.sendAttack(0); // el server valida y decide la acción (G1/D103)
+    };
+    dom.addEventListener('mousedown', onMouseDown);
+    return () => dom.removeEventListener('mousedown', onMouseDown);
+  }, [dom, net, action]);
 
   // Teclas NATIVAS extra: C = zoom (mantener, estilo OptiFine); Espacio×2 = volar (solo en modo god).
   useEffect(() => {
@@ -421,6 +457,17 @@ export default function Player() {
     // velocidad del estado que se RENDERIZA (reconciliación + preview), no desde el input crudo.
     stepAvatarMotion(motion, parts.current, preview.vx, preview.vz, targetHeading, delta, reduced);
 
+    // Acción de combate (F2·A, D154): avanza la predicción local en MS y posa el arma (el arco del
+    // swing). Con el `delta` de useFrame (D120: JAMÁS state.clock.elapsedTime — AtmosphereFX lo congela).
+    if (action.kind !== ActionKind.NONE) {
+      action.elapsedMs += delta * 1000;
+      if (actionDone(DEFAULT_WEAPON, action.kind, action.elapsedMs)) {
+        action.kind = ActionKind.NONE;
+        action.elapsedMs = 0;
+      }
+    }
+    applyWeaponPose(parts.current.weapon, action.kind, action.elapsedMs);
+
     // --- cámara de tercera persona (pivote suavizado + oclusión M4) ---
     // El pivote sigue a `g.position` (coord ABSOLUTA); sin floating-origin no hay rebase que re-anclar.
     pivot.lerp(g.position, 1 - Math.exp(-FOLLOW_LAMBDA * delta));
@@ -488,14 +535,19 @@ export default function Player() {
   });
 
   return (
-    <group
-      ref={(g) => {
-        group.current = g;
-        parts.current.outer = g;
-      }}
-      position={[0, 0, 6]}
-    >
-      <AvatarMesh partsRef={parts} />
-    </group>
+    <>
+      <group
+        ref={(g) => {
+          group.current = g;
+          parts.current.outer = g;
+        }}
+        position={[0, 0, 6]}
+      >
+        <AvatarMesh partsRef={parts} />
+      </group>
+      {/* La estela vive en el ESPACIO DE MUNDO (fuera del grupo del avatar) y lee la pose del arma por el
+          ref compartido: traza el filo del swing y se desvanece (F2·A, D155). */}
+      <SwordTrail partsRef={parts} />
+    </>
   );
 }

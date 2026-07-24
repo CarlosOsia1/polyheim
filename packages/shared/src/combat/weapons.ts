@@ -1,0 +1,63 @@
+/**
+ * Armas — DEFINICIÓN DE PARÁMETROS por arma (F2·A, D156). La fuente ÚNICA de los números de cada arma:
+ * para crear otra espada (u otra arma), se COPIA un `WeaponDef` y se cambian los números. El motor de
+ * combate (server + cliente) lee de aquí; nada de frame-data hardcodeado disperso.
+ *
+ * Separación: aquí viven los parámetros de GAMEPLAY (frames, daño, alcance, cadena, cooldown). La
+ * COREOGRAFÍA visual (dirección de cada corte) vive en el cliente (`avatarCombat.ts`) porque el server
+ * no la necesita; por defecto todas las armas comparten esa coreografía y una arma puede sobrescribirla.
+ */
+
+import { ActionKind } from './actions';
+
+/** Parámetros de UN ataque (por ActionKind). Todo el frame-data se autoría a 60 fps. */
+export type AttackParams = {
+  /** «Tiempo de espera del slash»: frames en los que el filo ya salió pero AÚN no golpea (anticipación). */
+  startup: number;
+  /** Frames ACTIVOS (los que golpean). */
+  active: number;
+  /** Frames de recuperación (cancelables para encadenar). */
+  recovery: number;
+  /** Daño: multiplicador del ATK del arma (0.60 = 60 %). */
+  coef: number;
+  /** Alcance del golpe (m). */
+  reach: number;
+};
+
+/**
+ * Definición COMPLETA de un arma. Crear otra espada = copiar esto y cambiar números.
+ */
+export type WeaponDef = {
+  id: string;
+  name: string;
+  /** ATK base del arma (N10 v0.4). */
+  atk: number;
+  /** ActionKinds de la cadena ligera, EN ORDEN (L1→L2→…). */
+  chain: number[];
+  /** Persistencia de la posición de la cadena (ms): pasado sin atacar, vuelve al primer golpe. */
+  chainWindowMs: number;
+  /** Tiempo mínimo entre golpes (ms), ADEMÁS del frame-data (0 = solo el frame-data manda). */
+  slashCooldownMs: number;
+  /** Parámetros por ataque (indexado por ActionKind). */
+  attacks: Record<number, AttackParams>;
+};
+
+/** ESPADA «Filosangre» (D31/D155/D156) — arma patrón de F2. Números v0.4 (BASE a calibrar). */
+export const FILOSANGRE: WeaponDef = {
+  id: 'filosangre',
+  name: 'Filosangre',
+  atk: 38,
+  chain: [ActionKind.LIGHT1, ActionKind.LIGHT2, ActionKind.LIGHT3, ActionKind.LIGHT4],
+  chainWindowMs: 1000,
+  slashCooldownMs: 0,
+  attacks: {
+    [ActionKind.LIGHT1]: { startup: 10, active: 5, recovery: 19, coef: 0.6, reach: 2.5 },
+    [ActionKind.LIGHT2]: { startup: 10, active: 5, recovery: 21, coef: 0.7, reach: 2.5 },
+    [ActionKind.LIGHT3]: { startup: 14, active: 6, recovery: 26, coef: 1.0, reach: 2.5 },
+    [ActionKind.LIGHT4]: { startup: 12, active: 6, recovery: 26, coef: 1.1, reach: 2.5 }, // ⚠️ balance a recalibrar (4 golpes)
+    [ActionKind.HEAVY]: { startup: 20, active: 6, recovery: 28, coef: 2.6, reach: 2.8 },
+  },
+};
+
+/** Arma activa por defecto en F2·A (una sola espada; la selección por jugador llega en F3). */
+export const DEFAULT_WEAPON: WeaponDef = FILOSANGRE;

@@ -24,6 +24,9 @@ export const C2S = {
    *  (`config.isProd`). Herramienta de test (llegar al borde del mundo, a un mob en F2, etc.). Additivo:
    *  no cambia el handshake ni el contrato de entidades → no requiere subir PROTOCOL_VERSION. */
   DEBUG_TP: 0x0d,
+  /** COMBATE (F2·A, D154): evento discreto de ATAQUE. El cliente PIDE atacar (`button`); el server
+   *  decide la acción concreta (L1/L2/L3…) y su timing — jamás manda daño ni frames (G1/D103). */
+  ATTACK: 0x0e,
 } as const;
 
 export const S2C = {

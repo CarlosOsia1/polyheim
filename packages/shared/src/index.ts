@@ -20,6 +20,10 @@ export * from './net/codec';
 export * from './net/voiceState';
 export * from './net/schemas/atmosphere';
 
+// --- Combate (F2·A, D154/D156): parámetros por arma + máquina de acción pura (fases en ms, sub-tick) ---
+export * from './combat/actions';
+export * from './combat/weapons';
+
 // --- Layout del mundo (obstáculos: render + spawn-safety) ---
 export * from './world/layout';
 

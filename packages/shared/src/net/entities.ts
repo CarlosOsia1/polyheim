@@ -37,6 +37,13 @@ export type EntityState = {
    *  —entra a WATER_ENTER_DEPTH, sale a WATER_EXIT_DEPTH—: es memoria, y si el cliente la re-derivara,
    *  en la banda de la orilla divergiría del server. Va GRATIS en el bit2 de los flags que ya existían. */
   swimming: boolean;
+  /** COMBATE (v14, F2·A/D154): acción de combate EN CURSO (ActionKind; 0 = NONE). La decide el server
+   *  (autoridad); el cliente la reproduce. La FASE (startup/active/recovery) NO viaja: se deriva de
+   *  `actionKind` + `actionElapsedMs` con `actionPhaseAt` (fuente única, resolución en ms → sub-tick). */
+  actionKind: number;
+  /** COMBATE (v14): ms transcurridos desde el inicio de la acción (0 cuando NONE). El server lo avanza
+   *  TICK_MS por tick y la entidad vuelve a NONE al superar la duración total (combat/actions.ts). */
+  actionElapsedMs: number;
 };
 
 /** Entidad en el hot path (DELTA): SIN handle — el nombre no cambia, no se reenvía cada tick.
@@ -62,4 +69,9 @@ export type DeltaEntity = {
    *  —entra a WATER_ENTER_DEPTH, sale a WATER_EXIT_DEPTH—: es memoria, y si el cliente la re-derivara,
    *  en la banda de la orilla divergiría del server. Va GRATIS en el bit2 de los flags que ya existían. */
   swimming: boolean;
+  /** COMBATE (v14, F2·A/D154): acción en curso (ActionKind; 0 = NONE) + ms desde su inicio. En el hot
+   *  path para que el remoto reproduzca el swing y la reconciliación del propio parta de la misma acción.
+   *  La FASE se deriva con `actionPhaseAt` (resolución en ms, sub-tick) — no viaja. */
+  actionKind: number;
+  actionElapsedMs: number;
 };

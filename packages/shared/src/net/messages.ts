@@ -33,11 +33,16 @@ export type BundledInput = { seq: number; f: number; r: number; yaw: number; dtM
 export type InputBundleMsg = { op: typeof C2S.INPUT_BUNDLE; inputs: BundledInput[] };
 /** DEBUG (D152, solo dev): teletransporte de la entidad propia a (x,z). El server lo ignora en prod. */
 export type DebugTpMsg = { op: typeof C2S.DEBUG_TP; x: number; z: number };
+/** COMBATE (F2·A, D154): evento discreto de ATAQUE. El cliente PIDE atacar con `button` (0 = ligero,
+ *  único en F2·A; 1 = fuerte, reservado) — el server decide la ACCIÓN (L1/L2/L3…) y su timing (G1/D103:
+ *  el cliente no manda daño ni frames). `dtMs` = timing sub-tick del input (como INPUT); reservado para
+ *  el arranque SUB-TICK del parry en F2·B (en F2·A el server timestampa la acción al tick). */
+export type AttackMsg = { op: typeof C2S.ATTACK; button: number; dtMs: number };
 /** Signaling WebRTC del canal de juego (D148), tunelizado por el WS (como el de voz). */
 export type RtcSignalMsg = { op: typeof C2S.RTC_SIGNAL; kind: RtcSignalKindValue; payload: string };
 export type RtcSignalRelayMsg = { op: typeof S2C.RTC_SIGNAL; kind: RtcSignalKindValue; payload: string };
 
-export type C2SMessage = HelloMsg | InputMsg | InputBundleMsg | PingMsg | ChatSendMsg | ByeMsg | VoiceSignalMsg | VoiceStateMsg | RtcSignalMsg | DebugTpMsg;
+export type C2SMessage = HelloMsg | InputMsg | InputBundleMsg | PingMsg | ChatSendMsg | ByeMsg | VoiceSignalMsg | VoiceStateMsg | RtcSignalMsg | DebugTpMsg | AttackMsg;
 
 // ---- Servidor → Cliente ----
 export type WelcomeMsg = {

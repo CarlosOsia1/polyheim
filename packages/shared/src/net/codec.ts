@@ -159,6 +159,21 @@ function decGrace(rd: Reader): Grace {
   };
 }
 
+/**
+ * COMBATE (v14, F2·A/D154): estado de ACCIÓN por entidad — +3 bytes (1 byte `actionKind` + u16
+ * `actionElapsedMs`, ms desde el inicio; 0 cuando NONE). La FASE (startup/active/recovery) NO viaja:
+ * cliente y servidor la derivan con `actionPhaseAt` (fuente única, resolución en ms → sub-tick). El
+ * elapsed clampa a [0, 65535] ms — de sobra para acciones <1 s; nunca satura en la práctica.
+ */
+type Action = { actionKind: number; actionElapsedMs: number };
+function encAction(w: Writer, e: Action): void {
+  w.u8(e.actionKind & 0xff);
+  w.u16(Math.min(65535, Math.max(0, Math.round(e.actionElapsedMs))));
+}
+function decAction(rd: Reader): Action {
+  return { actionKind: rd.u8(), actionElapsedMs: rd.u16() };
+}
+
 /** Serializa un mensaje a binario (Uint8Array). */
 export function encode(msg: NetMessage): Uint8Array {
   const w = new Writer();
@@ -201,6 +216,10 @@ export function encode(msg: NetMessage): Uint8Array {
       w.f64(msg.x);
       w.f64(msg.z);
       break;
+    case C2S.ATTACK:
+      w.u8(msg.button);
+      w.f64(msg.dtMs);
+      break;
     case C2S.PING:
       w.f64(msg.t);
       break;
@@ -237,6 +256,7 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(e.y); // v10: estado vertical del salto
         w.f64(e.vy);
         encGrace(w, e); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
+        encAction(w, e); // v14: acción de combate (F2·A, D154)
       }
       w.str(msg.atmosphere.biome);
       w.str(msg.atmosphere.weather.kind);
@@ -258,6 +278,7 @@ export function encode(msg: NetMessage): Uint8Array {
         w.f64(e.y); // v10: estado vertical del salto (hot path)
         w.f64(e.vy);
         encGrace(w, e); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
+        encAction(w, e); // v14: acción de combate (F2·A, D154)
       }
       break;
     case S2C.ENTITY_JOIN:
@@ -272,6 +293,7 @@ export function encode(msg: NetMessage): Uint8Array {
       w.f64(msg.entity.y); // v10: estado vertical del salto
       w.f64(msg.entity.vy);
       encGrace(w, msg.entity); // v11: flags(grounded|jumpHeld) + airTime + jumpBuffer
+      encAction(w, msg.entity); // v14: acción de combate (F2·A, D154)
       break;
     case S2C.ENTITY_LEAVE:
       w.u32(msg.id);
@@ -370,6 +392,12 @@ export function decode<T extends NetMessage = NetMessage>(
         if (!Number.isFinite(x) || !Number.isFinite(z)) return null; // borde: coords no finitas fuera
         return { op, x, z } as T;
       }
+      case C2S.ATTACK: {
+        const button = rd.u8();
+        const dtMs = rd.f64();
+        if (!Number.isFinite(dtMs)) return null; // borde: dtMs no finito fuera (misma regla que INPUT)
+        return { op, button, dtMs } as T;
+      }
       case C2S.PING:
         return { op, t: rd.f64() } as T;
       case C2S.CHAT_SEND:
@@ -406,6 +434,7 @@ export function decode<T extends NetMessage = NetMessage>(
             y: rd.f64(), // v10: estado vertical
             vy: rd.f64(),
             ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
+            ...decAction(rd), // v14: acción de combate (F2·A, D154)
           });
         }
         const biome = rd.str();
@@ -442,6 +471,7 @@ export function decode<T extends NetMessage = NetMessage>(
             y: rd.f64(), // v10: estado vertical (hot path)
             vy: rd.f64(),
             ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
+            ...decAction(rd), // v14: acción de combate (F2·A, D154)
           });
         return { op, tick, ackSeq, entities } as T;
       }
@@ -460,6 +490,7 @@ export function decode<T extends NetMessage = NetMessage>(
             y: rd.f64(), // v10: estado vertical
             vy: rd.f64(),
             ...decGrace(rd), // v11: grounded/jumpHeld (flags) + airTime + jumpBuffer
+            ...decAction(rd), // v14: acción de combate (F2·A, D154)
           },
         } as T;
       case S2C.ENTITY_LEAVE:

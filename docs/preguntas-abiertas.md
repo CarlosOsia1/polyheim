@@ -4,6 +4,42 @@
 > `registro-decisiones.md` y aquí se marca resuelta.
 > Prioridad: 🔴 estructural (bloquea otros documentos) · 🟠 importante · 🟢 puede esperar.
 
+## 🟢 F2 — EL CORAZÓN DEL COMBATE (EN CURSO, S11)
+
+> Arrancó F2 con el re-slicing **D154** (A «contra nada» → B «mobs de prueba» → C diferido: lobo+arena).
+> Backlog completo: [`f2-backlog.md`](f2-backlog.md). Aquí van solo las decisiones de combate aún
+> abiertas, etiquetadas por el tramo donde se resuelven.
+
+- **🔴 P-C11 — Modelo de reconciliación del parry en red (favor-DEFENSOR ↔ lag-comp D148).** El riesgo
+  nº1. La lag-comp D148 rebobina al BLANCO (favorece al atacante, estándar Source); el doc 05 §4 pide
+  favorecer al DEFENSOR (~100 ms). Filosofías opuestas en el mismo golpe. **Research CERRADO** (D114,
+  25 claims verificadas → [`research/f2-netcode-parry.md`](research/f2-netcode-parry.md)). **Recomendación
+  a decidir con Carlos:** modelo **HÍBRIDO sub-tick con prioridad al defensor** — el GOLPE se resuelve con
+  favor-the-shooter (la lag-comp D148 ya construida), pero el PARRY se adjudica en el **timestamp del
+  defensor** con rewind de estado completo (patrón SnapNet), bordes de ventana ligados al **timestamp
+  continuo** (no a la rejilla de 50 ms — validado por `combat/actions.ts`), + opcional un input-delay de
+  telegrafía del atacante estilo For Honor (33 ms). Mitigar forja de timestamp (clamp al reloj server +
+  cap 250 ms) y doble-favorecimiento (el parry se chequea PRIMERO y gana los empates). Se aplica en
+  **F2·B [B9]**. Sigue abierto: **cap de rewind 250 ms (D148) vs ~150 ms (doc 22 §4)** — reconciliar a uno.
+- **🟠 P-C12 — Daño provisional del mob de prueba.** La tabla 08 §3 dice **156** (lobo nv10 bruto); el
+  ejemplo de balance 05 §4 dice **135**. Gobierna el «te matan al 4º golpe» y el castigo del whiff.
+  Fijar un valor provisional para **F2·B** (aplica cuando el mob ataca).
+- **🟠 P-C7 (reactivada) — super-armor / hit-flinch.** ¿El mob de prueba tiene super-armor o cada golpe
+  lo hace flinch (por defecto: sin super-armor)? ¿El fuerte cargado de la Espada tiene super-armor en su
+  startup comprometido? Y falta la **duración** del hit-flinch del mob. Se necesita en **F2·B [B6/B10]**.
+- **🟠 P-C13 — Binding de input parry vs dash.** El copy insinúa parry en [espacio], pero [espacio] es
+  el salto (D20) y el dash también consume estamina. Resolver antes de **F2·A [A1]**. Provisional
+  propuesto: parry = clic derecho (mantener/soltar); dash = doble-tap dirección o tecla dedicada — a
+  confirmar en playtest.
+- **🟢 P-C14 — Autocuración en el feel-test.** ¿El sandbox incluye poción (30%, CD 30 s, D19) o es feel
+  puro sin curas? Cambia el tuning de estamina/TTK. Decidir al llegar a **F2·A/B**.
+- **🟢 P-C15 — Evento de muerte limpio del mob.** F2·B debe emitir un evento de muerte limpio (para que
+  XP/loot lo consuman en F3) aunque F2 no otorgue nada.
+- **🟢 (DIFERIDO F2·C) — Arena + «lobo solitario».** Dónde se pelea el combate canónico (claro del Reino
+  Verde, D117) y cómo se reconcilia «el reino que enseña con un lobo» con «los lobos son manadas nv6–10»
+  (los docs no tienen un lobo solitario de bajo nivel). Se decide en **F2·C**, pausado por ahora.
+- *STUN/TURN del WebRTC para prod: ya rastreado como **P-T9** (abajo, F1) — se ejecuta en **F2·B [B17]**.*
+
 ## ✅ F1 (FUNDACIONES DE CÓDIGO) — CERRADA (S10, medida y aprobada por Carlos: «ya medí el F1 y me gusta todo»)
 
 > **F1 cumplió sus criterios de SALIDA (doc 24):** paridad (D113) · locomoción COMPLETA en red —

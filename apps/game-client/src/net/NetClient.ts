@@ -471,6 +471,14 @@ export class NetClient {
     this.ws.send(encode({ op: C2S.DEBUG_TP, x, z }));
   }
 
+  /** COMBATE (F2·A, D154): pide un ATAQUE. Va por el WS (FIABLE): un ataque perdido se sentiría injusto
+   *  y es un evento RARO (no es el hot path del input). El server valida y decide la acción (G1/D103).
+   *  `dtMs` = timing sub-tick del input, reservado para el arranque sub-tick del parry en F2·B (hoy 0). */
+  sendAttack(button: number): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.selfId === null) return;
+    this.ws.send(encode({ op: C2S.ATTACK, button, dtMs: 0 }));
+  }
+
   sendChat(text: string): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.selfId === null) return;
     const clean = normalizeChat(text); // mismo límite que el server; vuelve por broadcast
