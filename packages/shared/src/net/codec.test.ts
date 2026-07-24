@@ -62,6 +62,13 @@ test('round-trip INPUT_BUNDLE (D148: ráfaga redundante del canal no-confiable)'
   assert.equal(decode(encode(poison)), null);
 });
 
+test('round-trip DEBUG_TP (D152: teleport de dev)', () => {
+  const msg = { op: C2S.DEBUG_TP, x: 2475, z: -13.5 };
+  assert.deepEqual(decode(encode(msg as never)), msg);
+  // Coords no finitas → frame rechazado (mismo criterio de borde que INPUT).
+  assert.equal(decode(encode({ op: C2S.DEBUG_TP, x: NaN, z: 0 } as never)), null);
+});
+
 test('round-trip RTC_SIGNAL C2S/S2C (D148: signaling del canal de juego)', () => {
   const offer = { op: C2S.RTC_SIGNAL, kind: 1, payload: '{"sdp":"v=0..."}' };
   assert.deepEqual(decode(encode(offer as never)), offer);

@@ -8,6 +8,7 @@ import {
   applyMovement,
   MAX_INPUT_DT_S,
   WORLD_OBSTACLES,
+  WORLD_RADIUS,
   type HeightSampler,
   type WaterSampler,
   type MoveState,
@@ -177,6 +178,12 @@ export default function Player() {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing()) return;
       if (e.code === 'KeyC') {
         zoomHeld.current = true;
+        return;
+      }
+      // DEBUG (D152, solo dev): tecla `b` teletransporta al BORDE del mundo para probar la frontera y su
+      // visual. El server valida `isProd` (no-op en prod). Se pide en el eje +X, a 25 m dentro del radio.
+      if (e.code === 'KeyB' && GOD_ALLOWED && !uiFocused()) {
+        net.sendDebugTp(WORLD_RADIUS - 25, 0);
         return;
       }
       if (e.code === 'Space' && GOD_ALLOWED && isGod() && !uiFocused()) {

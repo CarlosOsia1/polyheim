@@ -465,6 +465,12 @@ export class NetClient {
     this.ws.send(encode({ op: C2S.INPUT, seq: this.seq, f, r, yaw: yawN, dtMs, sprint, jump }));
   }
 
+  /** DEBUG (D152, solo dev): pide al server teletransportar la entidad a (x,z). El server lo ignora en prod. */
+  sendDebugTp(x: number, z: number): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.selfId === null) return;
+    this.ws.send(encode({ op: C2S.DEBUG_TP, x, z }));
+  }
+
   sendChat(text: string): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.selfId === null) return;
     const clean = normalizeChat(text); // mismo límite que el server; vuelve por broadcast

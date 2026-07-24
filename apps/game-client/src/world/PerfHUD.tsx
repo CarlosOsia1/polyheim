@@ -116,11 +116,6 @@ export default function PerfHUD() {
         value={`${scatterDebug.fillMaxPct.toFixed(0)}%${scatterDebug.overflow ? ' OVF!' : ''}`}
         color={scatterDebug.overflow ? C_BAD : scatterDebug.fillMaxPct > 90 ? C_WARN : C_OK}
       />
-      <Row
-        label="fade follaje"
-        value={scatterDebug.fadeLegacy ? 'LEGADO·dither' : 'determinista'}
-        color={scatterDebug.fadeLegacy ? C_WARN : C_OK}
-      />
       {/* RED (D148) — instrumento OBSERVABLE (D114): transporte del hot path (rtc = datachannel
           no-confiable · ws = fallback TCP) + delay de interpolación ADAPTATIVO vigente (D147). */}
       <Row
@@ -159,7 +154,7 @@ export default function PerfHUD() {
         }
         color={swimDebug.submerged ? C_WARN : C_OK}
       />
-      <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · [ ] hora · p pausa · 0 real · 9 fade · l líneas río</div>
+      <div style={{ opacity: 0.65, marginTop: 6 }}>` ocultar · [ ] hora · p pausa · 0 real · b borde (dev)</div>
       {/* El bisector del agua (D139) se retiró en D142: las opciones del agua viven en el menú Escape. */}
       <div style={{ opacity: 0.65 }}>esc · menú de opciones</div>
     </div>

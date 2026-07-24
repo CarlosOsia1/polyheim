@@ -55,21 +55,6 @@ function distanceVis(origin: Vec3Node, fadeStart: number | FloatNode, fadeEnd: n
   return float(1).sub(smoothstep(s, e, dist));
 }
 
-/**
- * Modo del FADE LEJANO del follaje (DEBUG A/B del rediseño anti-parpadeo). Compartido por TODOS los
- * materiales de árbol (claro + mundo). Lo togglea `setFoliageFadeMode` con una tecla en dev.
- *  0 = DETERMINISTA (estilo Minecraft, el rediseño): el árbol lejano se apaga SOLO por colapso de
- *      geometría (como el pasto/rocas, que no llevan dither y no parpadean). El dither actúa únicamente
- *      sobre la OCLUSIÓN, cuya opacidad es estable → el grano NO hierve al caminar.
- *  1 = LEGADO: el dither estocástico sobre la opacidad que DESLIZA con la distancia (`·vis`) → hierve sin
- *      TAA. Es el comportamiento que Carlos veía parpadear; se conserva solo para comparar en vivo.
- */
-const foliageFadeMode = uniform(0);
-
-/** DEBUG: alterna el fade lejano del follaje entre determinista (false) y el dither legado (true). */
-export function setFoliageFadeMode(legacy: boolean): void {
-  foliageFadeMode.value = legacy ? 1 : 0;
-}
 
 export type FoliageMaterialOpts = {
   /** DataTexture 2D (tintW×tintH, RGBA float lineal, row-major) con el color por instancia (D151).
@@ -117,17 +102,12 @@ export function createFoliageMaterial(opts: FoliageMaterialOpts): MeshStandardNo
 
   // Oclusión: lo que tapa al avatar baja a OCCLUDER_ALPHA; el dither estable lo vuelve "granulado".
   const occ = occlusionFactor(origin, float(opts.canopyRadius));
-  // FADE LEJANO DETERMINISTA (rediseño anti-parpadeo, estilo Minecraft — decisión de Carlos): la opacidad
-  // ya NO se multiplica por el fade de distancia (`vis`). El árbol lejano se apaga SOLO por COLAPSO DE
-  // GEOMETRÍA (`positionNode·vis`, abajo), exactamente como el pasto y las rocas — que no llevan dither y
-  // JAMÁS parpadean. Así el dither (alphaTest) solo actúa sobre la OCLUSIÓN, cuya opacidad es ESTABLE
-  // (0.18 constante mientras el árbol tapa al avatar) → el grano no "hierve". El hervor que Carlos veía
-  // venía de multiplicar la opacidad por `vis`: `vis` desliza con cada paso y arrastra el umbral del
-  // alphaTest a través del hash de cada píxel (Hashed Alpha Testing necesita TAA para promediar eso, y
-  // este renderer es monosample). Modo LEGADO (`foliageFadeMode=1`, tecla debug) re-multiplica por `vis`
-  // para comparar A/B en vivo. Pasto/rocas ya eran deterministas; ahora el árbol también.
-  const occOpacity = mix(float(1), float(OCCLUDER_ALPHA), occ);
-  mat.opacityNode = occOpacity.mul(mix(float(1), vis, foliageFadeMode));
+  // FADE LEJANO DETERMINISTA (rediseño anti-parpadeo, estilo Minecraft — confirmado por Carlos, D151 quitó el
+  // toggle A/B): la opacidad NO se multiplica por el fade de distancia (`vis`). El árbol lejano se apaga SOLO
+  // por COLAPSO DE GEOMETRÍA (`positionNode·vis`, arriba), como el pasto y las rocas — que no llevan dither y
+  // JAMÁS parpadean. Así el dither (alphaTest) actúa solo sobre la OCLUSIÓN, cuya opacidad es ESTABLE → el grano
+  // no "hierve". El hervor viejo venía de multiplicar la opacidad por `vis` (deslizaba el umbral del alphaTest).
+  mat.opacityNode = mix(float(1), float(OCCLUDER_ALPHA), occ);
   // Dither en OBJECT-SPACE (D110): el hash se siembra en un seed pequeño y estable por instancia
   // (positionLocal + instSeed acotado), NO en la posición-mundo (que hierve por fp32 lejos del origen).
   // Sigue siendo la técnica correcta para la OCLUSIÓN (grano granulado sin sorting, estable monosample);

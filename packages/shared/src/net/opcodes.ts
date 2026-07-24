@@ -20,6 +20,10 @@ export const C2S = {
   /** Ráfaga REDUNDANTE de inputs (D148): los últimos N pendientes — el canal no-confiable pierde
    *  paquetes y el server dedupa por seq. Viaja por el datachannel (y es válido también por WS). */
   INPUT_BUNDLE: 0x0c,
+  /** DEBUG (D152, SOLO DEV): teletransporta la entidad a (x,z). El server lo IGNORA en producción
+   *  (`config.isProd`). Herramienta de test (llegar al borde del mundo, a un mob en F2, etc.). Additivo:
+   *  no cambia el handshake ni el contrato de entidades → no requiere subir PROTOCOL_VERSION. */
+  DEBUG_TP: 0x0d,
 } as const;
 
 export const S2C = {

@@ -31,11 +31,13 @@ export type BundledInput = { seq: number; f: number; r: number; yaw: number; dtM
 /** Ráfaga redundante de inputs para el canal NO-CONFIABLE (D148): los últimos N pendientes por
  *  frame — si un datagrama se pierde, el siguiente re-trae esos seqs y el server dedupa (O(1)). */
 export type InputBundleMsg = { op: typeof C2S.INPUT_BUNDLE; inputs: BundledInput[] };
+/** DEBUG (D152, solo dev): teletransporte de la entidad propia a (x,z). El server lo ignora en prod. */
+export type DebugTpMsg = { op: typeof C2S.DEBUG_TP; x: number; z: number };
 /** Signaling WebRTC del canal de juego (D148), tunelizado por el WS (como el de voz). */
 export type RtcSignalMsg = { op: typeof C2S.RTC_SIGNAL; kind: RtcSignalKindValue; payload: string };
 export type RtcSignalRelayMsg = { op: typeof S2C.RTC_SIGNAL; kind: RtcSignalKindValue; payload: string };
 
-export type C2SMessage = HelloMsg | InputMsg | InputBundleMsg | PingMsg | ChatSendMsg | ByeMsg | VoiceSignalMsg | VoiceStateMsg | RtcSignalMsg;
+export type C2SMessage = HelloMsg | InputMsg | InputBundleMsg | PingMsg | ChatSendMsg | ByeMsg | VoiceSignalMsg | VoiceStateMsg | RtcSignalMsg | DebugTpMsg;
 
 // ---- Servidor → Cliente ----
 export type WelcomeMsg = {

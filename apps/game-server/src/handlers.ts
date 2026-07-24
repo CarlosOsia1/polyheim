@@ -25,6 +25,7 @@ import {
   type C2SMessage,
   type HelloMsg,
   type InputMsg,
+  type DebugTpMsg,
   type ChatSendMsg,
   type VoiceSignalMsg,
   type VoiceStateMsg,
@@ -35,6 +36,7 @@ import { TokenBucket } from './rateLimit';
 import { send, broadcastAll, broadcastExcept } from './send';
 import { originAllowed } from './http';
 import { onRtcSignal, closeRtc } from './rtc';
+import { config } from './config';
 import type { Conn, World } from './state';
 
 const voiceEnc = new TextEncoder(); // medir el tamaño en bytes del payload de voz (validación)
@@ -110,6 +112,9 @@ async function onMessage(world: World, conn: Conn, raw: Uint8Array): Promise<voi
       break;
     case C2S.RTC_SIGNAL:
       void onRtcSignal(world, conn, msg); // async por la carga perezosa del módulo nativo
+      break;
+    case C2S.DEBUG_TP:
+      onDebugTp(world, conn, msg);
       break;
     case C2S.PING:
       send(conn.ws, { op: S2C.PONG, t: msg.t, serverTime: Date.now() });
@@ -253,6 +258,23 @@ function onInput(world: World, conn: Conn, msg: InputMsg): void {
   if (conn.entityId === null) return;
   // Validación/anti-cheat/dedup viven en la PUERTA ÚNICA (D148): la misma para WS y datachannel.
   world.hub.enqueueInput(conn.entityId, msg);
+}
+
+/** DEBUG (D152, SOLO DEV): teletransporta la entidad a (x,z). IGNORADO en producción. Reubica, re-pega al
+ *  suelo, anula inercia y descarta inputs viejos (que arrastrarían la posición previa); `dirty` lo difunde. */
+function onDebugTp(world: World, conn: Conn, msg: DebugTpMsg): void {
+  if (config.isProd || conn.entityId === null) return;
+  const rt = world.hub.entities.get(conn.entityId);
+  if (!rt) return;
+  rt.state.x = msg.x;
+  rt.state.z = msg.z;
+  rt.state.y = world.hub.groundHeight(msg.x, msg.z);
+  rt.state.vx = 0;
+  rt.state.vz = 0;
+  rt.state.vy = 0;
+  rt.state.grounded = true;
+  rt.inputs.length = 0;
+  rt.dirty = true;
 }
 
 function takeChatToken(conn: Conn): boolean {

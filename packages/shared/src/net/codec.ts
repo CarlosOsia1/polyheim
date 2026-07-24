@@ -197,6 +197,10 @@ export function encode(msg: NetMessage): Uint8Array {
       w.u8(msg.kind);
       w.str(msg.payload);
       break;
+    case C2S.DEBUG_TP:
+      w.f64(msg.x);
+      w.f64(msg.z);
+      break;
     case C2S.PING:
       w.f64(msg.t);
       break;
@@ -359,6 +363,12 @@ export function decode<T extends NetMessage = NetMessage>(
         const kind = rd.u8();
         if (!isRtcSignalKind(kind)) return null;
         return { op, kind, payload: rd.str() } as T;
+      }
+      case C2S.DEBUG_TP: {
+        const x = rd.f64();
+        const z = rd.f64();
+        if (!Number.isFinite(x) || !Number.isFinite(z)) return null; // borde: coords no finitas fuera
+        return { op, x, z } as T;
       }
       case C2S.PING:
         return { op, t: rd.f64() } as T;
