@@ -29,7 +29,7 @@ import { isGod } from './godMode';
 import { stepFlight, FLY_DOUBLE_TAP_MS, type FlyState, type FlyInput } from './flight';
 import { zoomedFovDeg, sensScaleForFov, ZOOM_LAMBDA } from './zoom';
 import { createAvatarMotionState, stepAvatarMotion, type AvatarParts } from './avatarMotion';
-import { applyWeaponPose } from './avatarCombat';
+import { applyWeaponPose, applyChargePose } from './avatarCombat';
 import { occludedCameraDistance } from './cameraOcclusion';
 import { setCameraRay } from './cameraRay';
 import { localPlayer } from './localPlayer';
@@ -122,6 +122,10 @@ export default function Player() {
   // del próximo golpe + deadline de persistencia). Se predice LOCAL para feedback INMEDIATO (como el
   // movimiento); el server la resuelve autoritativo con la MISMA lógica pura (canChainInto/nextChainAction).
   const action = useRef({ kind: ActionKind.NONE as number, elapsedMs: 0, chainPos: 0, chainDeadline: 0, lastAttack: 0, lastHeavy: 0 }).current;
+  // CARGA por MANTENER el clic izq (D159, F2·A): al presionar arranca (muestra el arma quieta); al SOLTAR se
+  // decide ligero (soltar antes de `chargeMs`) o fuerte (soltar después). Es anticipación VISUAL local: el
+  // server solo recibe el ATTACK ya resuelto al soltar (research D114, refutada la FSM-de-carga-en-server).
+  const charge = useRef({ active: false, startMs: 0, nextLight: ActionKind.LIGHT1 as number }).current;
   // Input a tasa fija (M4): dt acumulado aún no enviado + preview local de ese tramo.
   const sendAccum = useRef(0);
   const preview = useRef<MoveState>({ x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0, grounded: true, airTime: 0, jumpBuffer: Infinity, jumpHeld: false, stamina: STAMINA_MAX, dashT: 0 }).current;
@@ -173,60 +177,80 @@ export default function Player() {
     };
   }, [dom]);
 
-  // COMBATE (F2·A, D154/D155/D156): clic IZQUIERDO = cadena ligera (L1→L4) · clic DERECHO = FUERTE
-  // (overhead, con CD propio). El PRIMER clic solo CAPTURA el pointer lock (no ataca); ya bloqueado, cada
-  // clic ataca. Se acepta si está libre O cancelando el recovery (canChainInto, espejo del server).
-  // Silenciado por chat/menú. Predicción LOCAL inmediata + envío. El menú contextual del clic derecho se
-  // suprime (el clic derecho ES un golpe).
+  // COMBATE (F2·A, D154/D155/D156/D159): clic IZQUIERDO = CARGA por mantener→soltar (soltar antes de
+  // `chargeMs` = cadena ligera L1→L4; soltar después = FUERTE overhead, reinicia la cadena) · clic DERECHO
+  // = PARRY (al presionar; cancela una carga en curso). El PRIMER clic solo CAPTURA el pointer lock (no
+  // ataca). La carga es anticipación VISUAL local (research D114): al SOLTAR se decide y se predice el golpe
+  // + se envía el ATTACK ya resuelto (el server valida, G1/D103). Silenciado por chat/menú.
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
-      const btn = e.button === 0 ? 0 : e.button === 2 ? 1 : -1; // izq = ligero · der = fuerte
-      if (btn < 0) return;
       if (document.pointerLockElement !== dom) return; // el clic que captura el lock no ataca
       if (isChatTyping() || isMenuOpen()) return;
       const now = performance.now();
-      if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return; // cooldown mínimo entre golpes
-      if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
-      if (btn === 1) {
-        const cd = DEFAULT_WEAPON.attacks[ActionKind.HEAVY]?.cooldownMs ?? 0;
-        if (now - action.lastHeavy < cd) return; // fuerte en cooldown
-        action.kind = ActionKind.HEAVY;
-        action.lastHeavy = now;
-      } else {
+      if (e.button === 0) {
+        // CLIC IZQUIERDO: arranca la CARGA (aún NO ataca — se resuelve al soltar). Muestra el arma quieta.
+        if (charge.active) return;
+        if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return;
+        if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
         if (now > action.chainDeadline) action.chainPos = 0; // expiró la persistencia → reinicia en el 1.º
-        const { kind, nextPos } = nextChainAction(DEFAULT_WEAPON, action.chainPos);
+        charge.active = true;
+        charge.startMs = now;
+        charge.nextLight = nextChainAction(DEFAULT_WEAPON, action.chainPos).kind; // el ligero que tocaría (NO avanza aún)
+        action.kind = ActionKind.NONE; // cancela el swing previo; la pose de carga toma el arma
+        action.elapsedMs = 0;
+      } else if (e.button === 2) {
+        // CLIC DERECHO: PARRY (al presionar). Prioridad defensiva: ABORTA una carga en curso (Carlos S11).
+        if (charge.active) charge.active = false;
+        if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return;
+        if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
+        action.kind = ActionKind.PARRY;
+        action.elapsedMs = 0;
+        action.lastAttack = now;
+        net.sendAttack(2); // botón 2 = parry
+      }
+    };
+    // SOLTAR el clic izquierdo = ejecutar. En `window` para capturar el release aunque el puntero salga del
+    // canvas. Soltar antes del umbral = ligero (avanza cadena); después = fuerte (reinicia cadena).
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button !== 0 || !charge.active) return;
+      charge.active = false;
+      const now = performance.now();
+      if (now - charge.startMs >= DEFAULT_WEAPON.chargeMs) {
+        action.kind = ActionKind.HEAVY; // FUERTE: el finalizador reinicia la cadena (Carlos S11)
+        action.chainPos = 0;
+        net.sendAttack(1);
+      } else {
+        const { kind, nextPos } = nextChainAction(DEFAULT_WEAPON, action.chainPos); // = charge.nextLight
         action.kind = kind;
         action.chainPos = nextPos;
         action.chainDeadline = now + DEFAULT_WEAPON.chainWindowMs;
+        net.sendAttack(0);
       }
       action.elapsedMs = 0;
       action.lastAttack = now;
-      net.sendAttack(btn); // el server valida y decide la acción (G1/D103)
     };
-    const onContextMenu = (e: Event) => e.preventDefault(); // el clic derecho ataca, no abre el menú
-    // PARRY «Juicio» (D27) — tecla F (binding PROVISIONAL, P-C13 abierta). Verbo DEFENSIVO: no toca la
-    // cadena, 0 estamina, COMPROMETIDO (whiff = 600 ms vulnerable). Conectar-en-red (favor-defensor) = F2·B.
-    const onParryKey = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyF' || e.repeat) return; // solo el flanco (sin auto-repeat)
-      if (document.pointerLockElement !== dom) return; // solo mientras se juega (locked)
-      if (isChatTyping() || isMenuOpen()) return;
-      const now = performance.now();
-      if (now - action.lastAttack < DEFAULT_WEAPON.slashCooldownMs) return;
-      if (!canChainInto(DEFAULT_WEAPON, action.kind, action.elapsedMs)) return; // ocupado en startup/active
-      action.kind = ActionKind.PARRY;
-      action.elapsedMs = 0;
-      action.lastAttack = now;
-      net.sendAttack(2); // botón 2 = parry (el server valida y decide, G1/D103)
+    const onContextMenu = (e: Event) => e.preventDefault(); // el clic derecho parrea, no abre el menú
+    // Perder el foco / el pointer lock mientras se mantiene el clic: cancelar la carga (el mouseup podría no
+    // llegar) → ni golpe fantasma ni carga atascada.
+    const cancelCharge = () => {
+      charge.active = false;
+    };
+    const onLockChange = () => {
+      if (document.pointerLockElement !== dom) charge.active = false;
     };
     dom.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
     dom.addEventListener('contextmenu', onContextMenu);
-    window.addEventListener('keydown', onParryKey);
+    window.addEventListener('blur', cancelCharge);
+    document.addEventListener('pointerlockchange', onLockChange);
     return () => {
       dom.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
       dom.removeEventListener('contextmenu', onContextMenu);
-      window.removeEventListener('keydown', onParryKey);
+      window.removeEventListener('blur', cancelCharge);
+      document.removeEventListener('pointerlockchange', onLockChange);
     };
-  }, [dom, net, action]);
+  }, [dom, net, action, charge]);
 
   // Teclas NATIVAS extra: C = zoom (mantener, estilo OptiFine); Espacio×2 = volar (solo en modo god).
   useEffect(() => {
@@ -512,16 +536,24 @@ export default function Player() {
     // velocidad del estado que se RENDERIZA (reconciliación + preview), no desde el input crudo.
     stepAvatarMotion(motion, parts.current, preview.vx, preview.vz, targetHeading, delta, reduced);
 
-    // Acción de combate (F2·A, D154): avanza la predicción local en MS y posa el arma (el arco del
-    // swing). Con el `delta` de useFrame (D120: JAMÁS state.clock.elapsedTime — AtmosphereFX lo congela).
-    if (action.kind !== ActionKind.NONE) {
-      action.elapsedMs += delta * 1000;
-      if (actionDone(DEFAULT_WEAPON, action.kind, action.elapsedMs)) {
-        action.kind = ActionKind.NONE;
-        action.elapsedMs = 0;
+    // Acción de combate (F2·A, D154/D159): la CARGA (mantener clic izq) tiene prioridad visual sobre el
+    // swing. Cargando → pose de carga (quieta en el ligero; sube al windup pasado el umbral). Si no →
+    // avanza la predicción del swing en MS y posa el arco. Con el `delta` de useFrame para avanzar la
+    // acción (D120: JAMÁS state.clock.elapsedTime — AtmosphereFX lo congela); el tiempo de carga usa
+    // performance.now() (reloj real, no congelado; MISMO reloj que decide ligero/fuerte al soltar).
+    if (charge.active) {
+      applyChargePose(parts.current.weapon, charge.nextLight, performance.now() - charge.startMs);
+    } else {
+      if (action.kind !== ActionKind.NONE) {
+        action.elapsedMs += delta * 1000;
+        if (actionDone(DEFAULT_WEAPON, action.kind, action.elapsedMs)) {
+          action.kind = ActionKind.NONE;
+          action.elapsedMs = 0;
+        }
       }
+      applyWeaponPose(parts.current.weapon, action.kind, action.elapsedMs);
     }
-    applyWeaponPose(parts.current.weapon, action.kind, action.elapsedMs);
+    parts.current.charging = charge.active; // la estela no traza mientras se carga (SwordTrail)
 
     // --- cámara de tercera persona (pivote suavizado + oclusión M4) ---
     // El pivote sigue a `g.position` (coord ABSOLUTA); sin floating-origin no hay rebase que re-anclar.

@@ -63,6 +63,17 @@ Filosangre se siente bien, el combate de Polyheim funciona. Perdona al masher (p
   hit-flinch durante su startup **no gasta CD**; la ulti interrumpida en activación
   recibe CD de gracia de 5 s (super-armor de activación: candidata P-C7).
 
+> ⚠️ **CONTRADICCIÓN ABIERTA con la implementación (D159, S11) — reconciliar (P-C13).** F2·A **fusionó
+> ligero+fuerte en el clic izquierdo por CARGA** (mantener→soltar: soltar rápido = cadena · soltar tras
+> ~300 ms = fuerte overhead, que reinicia la cadena). Eso choca con esta tabla en dos puntos: **(1)** el
+> **«Fuerte (tap)»** (fila 260 %, CD 5 s) **ya no tiene input propio** — no se puede «tap-fuerte» porque el
+> tap izq es el ligero; con la fusión el fuerte SOLO se alcanza manteniendo. **(2)** el **nivel de carga
+> que escala daño** (300→360 % lineal) **NO está implementado** — hoy el fuerte es de **coeficiente único**
+> (binario ligero/fuerte). El windup del cargado (liberación 14f) se movió al tiempo de MANTENER (startup
+> del fuerte 5f al soltar). **Decidir con Carlos** (P-C13): ¿desaparece el tap-fuerte? ¿el fuerte por-carga
+> conserva nivel que escala daño + super-armor, o se queda binario? Se aterriza en **F2·B** (con daño real);
+> F2·A es feel sin daño → binario alcanza para probar la sensación.
+
 **Coreografía de los cortes (dirección/arco — D155→D156, research D114 en
 `../research/f2-espada-choreography.md`; ✅ confirmada por ojos y commiteada):** cada golpe
 ALTERNA la dirección y encadena por momentum, como en los movesets de referencia

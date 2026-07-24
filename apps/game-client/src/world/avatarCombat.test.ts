@@ -8,10 +8,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ActionKind, actionWindowsMs, DEFAULT_WEAPON } from '@polyheim/shared';
-import { swingPose } from './avatarCombat';
+import { swingPose, chargePose } from './avatarCombat';
 
-function bladeDir(kind: number, e: number): [number, number, number] {
-  const s = swingPose(kind, e);
+// Dirección del filo (rotar +Y por el cuaternión de la pose): +X=izq, +Y=arriba, +Z=frente.
+function dirOf(s: { quat: [number, number, number, number] }): [number, number, number] {
   const [x, y, z, w] = s.quat;
   const v: [number, number, number] = [0, 1, 0];
   const tx = 2 * (y * v[2] - z * v[1]);
@@ -19,6 +19,8 @@ function bladeDir(kind: number, e: number): [number, number, number] {
   const tz = 2 * (x * v[1] - y * v[0]);
   return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
 }
+const bladeDir = (kind: number, e: number): [number, number, number] => dirOf(swingPose(kind, e));
+const chargeDir = (nextLight: number, heldMs: number): [number, number, number] => dirOf(chargePose(nextLight, heldMs));
 const win = (k: number) => actionWindowsMs(DEFAULT_WEAPON, k)!;
 
 test('swingPose: oculto en NONE / desconocida / pasada la duración', () => {
@@ -92,4 +94,28 @@ test('PARRY «Juicio»: GUARDA — el filo SUBE a una guarda alzada durante el a
   const to = bladeDir(ActionKind.PARRY, w.startup + w.active + 1); // recovery: mantiene el destino
   assert.ok(from[1] > 0, 'origen ya ALZADO (guarda al frente)');
   assert.ok(to[1] > from[1], 'SUBE durante el active (desvío hacia arriba)');
+});
+
+// ── CARGA (D159): mantener el clic izq. Bajo el umbral = quieta en el origen del próximo ligero; sobre el
+//    umbral = sube al windup del fuerte. Enlaza sin salto con swingPose (mismo `from`). ──
+const CHARGE = DEFAULT_WEAPON.chargeMs;
+
+test('CARGA: bajo el umbral, la espada está QUIETA en el origen del próximo ligero (= swing sin salto)', () => {
+  assert.equal(chargePose(ActionKind.LIGHT1, 0).visible, true, 'visible desde el press');
+  const a = chargeDir(ActionKind.LIGHT1, 0);
+  const b = chargeDir(ActionKind.LIGHT1, CHARGE - 1); // aún en zona ligera
+  assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-6, 'no se mueve bajo el umbral');
+  // Enlaza con el swing: la carga muestra el MISMO origen que arranca el ligero al soltar (sin snap).
+  const light1From = bladeDir(ActionKind.LIGHT1, win(ActionKind.LIGHT1).startup * 0.5);
+  assert.ok(Math.hypot(a[0] - light1From[0], a[1] - light1From[1], a[2] - light1From[2]) < 1e-6, 'carga == origen del L1');
+});
+
+test('CARGA: pasado el umbral, la hoja SUBE al windup del fuerte y se queda (= empalma con el fuerte)', () => {
+  const low = chargeDir(ActionKind.LIGHT1, CHARGE - 1); // aún ligero (horizontal, dy≈0)
+  const risen = chargeDir(ActionKind.LIGHT1, CHARGE + 400); // ya arriba (windup)
+  assert.ok(risen[1] > low[1] + 0.5, 'SUBE al cruzar el umbral (dy sube mucho)');
+  // Ya cargado == el origen del FUERTE (arranca el chop sin salto al soltar).
+  const heavyFrom = bladeDir(ActionKind.HEAVY, win(ActionKind.HEAVY).startup * 0.5);
+  const held = chargeDir(ActionKind.LIGHT1, CHARGE + 2000);
+  assert.ok(Math.hypot(held[0] - heavyFrom[0], held[1] - heavyFrom[1], held[2] - heavyFrom[2]) < 1e-6, 'cargado == windup del fuerte');
 });

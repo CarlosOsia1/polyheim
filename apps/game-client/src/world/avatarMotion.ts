@@ -57,6 +57,9 @@ export type AvatarParts = {
    *  Invisible en reposo; `avatarCombat` lo muestra y lo hace describir el arco durante la acción.
    *  Opcional: no todo consumidor de la animación de locomoción cablea el arma. */
   weapon?: THREE.Object3D | null;
+  /** CARGA en curso (D159): true mientras se MANTIENE el clic izq (anticipación del fuerte). La estela
+   *  (SwordTrail) NO traza mientras se carga: la subida al windup es un alzado, no un espadazo. */
+  charging?: boolean;
 };
 
 /** Estado mutable por avatar (una instancia por Player/RemoteAvatar; sin alloc por frame). */

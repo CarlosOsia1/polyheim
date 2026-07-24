@@ -34,6 +34,13 @@ continuo desde el arranque; el gate se cierra con los **ojos de Carlos** (D120),
 
 *(formato de frames = startup/active/recovery a 60 fps)*
 
+> ⚠️ **Actualización S11 (D159) — el input de estos números cambió; reconciliar (P-C13).** F2·A fusionó
+> **ligero+fuerte en el clic izq por CARGA** (tap=ligero · mantener≥300 ms=fuerte, que reinicia la cadena),
+> **parry al clic der** (al presionar; aborta la carga) y **dash a F**. Impacto en la tabla de arriba: el
+> **«Fuerte tap»** pierde input propio (todo fuerte va por mantener) y el fuerte hoy es de **coeficiente
+> único** (el nivel-de-carga 300→360% NO está implementado; el windup del cargado vive en el mantener).
+> El daño/nivel-de-carga/super-armor se deciden en **F2·B** (con blanco). Detalle: `research/f2-carga-mantener-soltar.md`.
+
 ---
 
 ## 🟢 F2·A — Combate contra nada

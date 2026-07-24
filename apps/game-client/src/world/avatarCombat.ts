@@ -106,6 +106,53 @@ export function swingPose(kind: number, elapsedMs: number): SwingPose {
   return _pose;
 }
 
+// ── CARGA (D159): mantener el clic izq muestra el arma QUIETA en el origen del próximo ligero; pasado el
+//    umbral del arma (`chargeMs`) la hoja SUBE al windup del fuerte y se queda ahí (cargado). Es 100 %
+//    anticipación visual del cliente (la decisión ligero/fuerte se toma al SOLTAR; el server solo recibe el
+//    ATTACK final). Investigación D114 (research/f2-carga-mantener-soltar.md): windup en el hold; telegrafía
+//    del cruce = la subida de pose; feedback inmediato en el press = la espada aparece al instante.
+const CHARGE_RISE_MS = 150; // duración de la subida al windup una vez cruzado el umbral (visual, base)
+
+/**
+ * Pose del arma DURANTE la carga (mantener clic izq) — PURA. `heldMs` = tiempo sostenido. Bajo el umbral
+ * (`DEFAULT_WEAPON.chargeMs`): quieta en el ORIGEN del próximo ligero (sin barrido → «aparece la espada»).
+ * Sobre el umbral: interpola yaw/pitch del origen del ligero → windup del FUERTE (`POSES[HEAVY].from`) en
+ * CHARGE_RISE_MS y se mantiene (cargado). Enlaza sin salto con `swingPose`: soltar arranca la acción en su
+ * `from`, que es justo donde quedó la carga (ligero: su propio origen; fuerte: el windup).
+ */
+export function chargePose(nextLightKind: number, heldMs: number): SwingPose {
+  const light = POSES[nextLightKind] ?? POSES[ActionKind.LIGHT1]!;
+  const heavy = POSES[ActionKind.HEAVY]!;
+  let yaw: number;
+  let pitch: number;
+  if (heldMs < DEFAULT_WEAPON.chargeMs) {
+    [yaw, pitch] = light.from; // zona LIGERA: quieta, lista en el origen del próximo ligero
+  } else {
+    const t = smooth(clamp01((heldMs - DEFAULT_WEAPON.chargeMs) / CHARGE_RISE_MS));
+    yaw = lerp(light.from[0], heavy.from[0], t); // zona FUERTE: sube al windup y se queda
+    pitch = lerp(light.from[1], heavy.from[1], t);
+  }
+  const q = quatYP(yaw, pitch);
+  _pose.quat[0] = q[0];
+  _pose.quat[1] = q[1];
+  _pose.quat[2] = q[2];
+  _pose.quat[3] = q[3];
+  _pose.visible = true;
+  return _pose;
+}
+
+/** Aplica la pose de CARGA al Object3D (siempre visible mientras se carga). Cero asignaciones/frame (§7). */
+export function applyChargePose(
+  weapon: THREE.Object3D | null | undefined,
+  nextLightKind: number,
+  heldMs: number,
+): void {
+  if (!weapon) return;
+  const s = chargePose(nextLightKind, heldMs);
+  weapon.visible = true;
+  weapon.quaternion.set(s.quat[0], s.quat[1], s.quat[2], s.quat[3]);
+}
+
 /**
  * Aplica la orientación del arma al Object3D (visible solo durante la acción). Cero asignaciones/frame (§7).
  * `weapon` opcional/null (no todo avatar lo cablea) → no-op seguro.

@@ -44,6 +44,10 @@ export type WeaponDef = {
   chainWindowMs: number;
   /** Tiempo mínimo entre golpes (ms), ADEMÁS del frame-data (0 = solo el frame-data manda). */
   slashCooldownMs: number;
+  /** CARGA por MANTENER el clic (D159, F2·A): ms que hay que sostener el clic izquierdo para que el
+   *  ataque se resuelva como FUERTE en vez de ligero. Soltar antes = ligero (cadena); soltar después =
+   *  fuerte. El windup del fuerte vive en este tiempo de mantener (la carga = el alzado). */
+  chargeMs: number;
   /** Parámetros por ataque (indexado por ActionKind). */
   attacks: Record<number, AttackParams>;
 };
@@ -56,12 +60,13 @@ export const FILOSANGRE: WeaponDef = {
   chain: [ActionKind.LIGHT1, ActionKind.LIGHT2, ActionKind.LIGHT3, ActionKind.LIGHT4],
   chainWindowMs: 1000,
   slashCooldownMs: 0,
+  chargeMs: 300, // mantener ≥300 ms el clic izq = FUERTE; soltar antes = ligero (D159, umbral base a afinar)
   attacks: {
     [ActionKind.LIGHT1]: { startup: 10, active: 5, recovery: 19, coef: 0.6, reach: 2.5 },
     [ActionKind.LIGHT2]: { startup: 10, active: 5, recovery: 21, coef: 0.7, reach: 2.5 },
     [ActionKind.LIGHT3]: { startup: 14, active: 6, recovery: 26, coef: 1.0, reach: 2.5 },
     [ActionKind.LIGHT4]: { startup: 12, active: 6, recovery: 26, coef: 1.1, reach: 2.5 }, // ⚠️ balance a recalibrar (4 golpes)
-    [ActionKind.HEAVY]: { startup: 30, active: 6, recovery: 40, coef: 2.6, reach: 2.8, cooldownMs: 1500, committed: true }, // COMPROMETIDA: la pausa = recovery (40f ≈ 0.67 s)
+    [ActionKind.HEAVY]: { startup: 5, active: 6, recovery: 40, coef: 2.6, reach: 2.8, committed: true }, // D159: el WINDUP vive en el MANTENER (carga); al soltar, arranque corto (5f) → chop pronto. Sin CD (el costo es el tiempo de carga). COMPROMETIDA: la pausa = recovery (40f ≈ 0.67 s)
     [ActionKind.PARRY]: { startup: 3, active: 9, recovery: 36, coef: 0, reach: 0, committed: true }, // parry «Juicio» (D27): 3/9/36f, 0 estamina, COMPROMETIDO (whiff = 600 ms vulnerable). Conectar-en-red = F2·B.
   },
 };

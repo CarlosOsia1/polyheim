@@ -27,12 +27,19 @@
 - **🟠 P-C7 (reactivada) — super-armor / hit-flinch.** ¿El mob de prueba tiene super-armor o cada golpe
   lo hace flinch (por defecto: sin super-armor)? ¿El fuerte cargado de la Espada tiene super-armor en su
   startup comprometido? Y falta la **duración** del hit-flinch del mob. Se necesita en **F2·B [B6/B10]**.
-- **🟠 P-C13 — Binding de input parry vs dash.** El copy insinúa parry en [espacio], pero [espacio] es
-  el salto (D20) y el dash también consume estamina. **Estado S11 (provisional EN CÓDIGO, a confirmar
-  con ojos/playtest):** clic izq = cadena ligera · clic der = fuerte · **Q = dash** (D157) · **F = parry**
-  (D158). Nota: el clic der ya lo tomó el FUERTE, así que el parry NO puede ser clic der como se había
-  propuesto; por eso quedó en F. Falta decidir bindings definitivos (¿mouse-side buttons? ¿parry en un
-  clic/modificador?) cuando el parry conecte en red (F2·B) y haya contra quién probarlo.
+- **🟠 P-C13 — Binding de input + reconciliar la ficha de espada con la fusión ligero/fuerte.**
+  **Estado S11 tras D159 (EN CÓDIGO, provisional, a confirmar con ojos/playtest):** **clic izq = CARGA**
+  (mantener→soltar: soltar rápido = cadena ligera L1→L4 · soltar tras `chargeMs`≈300 ms = FUERTE, que
+  reinicia la cadena) · **clic der = PARRY** (al presionar; aborta la carga) · **F = dash** · Q libre.
+  Reemplaza el mapa anterior (Q=dash, F=parry). Pendiente el binding definitivo (¿mouse-side buttons?).
+  **🔴 Sub-pregunta de diseño abierta por D159 (reconciliar la ficha `armas/espada.md` §2 + `f2-backlog`):**
+  la ficha define el fuerte con DOS variantes en su input — *fuerte tap* (260%, CD 5 s) y *fuerte cargado*
+  (0.6→0.9 s → 300→360% + super-armor, con NIVEL de carga que escala daño). La fusión de D159 **elimina el
+  «fuerte tap»** y hoy el fuerte es de coeficiente ÚNICO (binario, sin nivel que escale). Decidir con
+  Carlos: (1) ¿el tap-fuerte desaparece de verdad? (2) ¿el fuerte por-mantener conserva NIVEL de carga que
+  escala daño (mantener más = más daño, hasta un tope) o se queda binario? (3) el super-armor. Afecta el
+  balance §10 de la ficha — se aterriza en **F2·B** (cuando haya blanco y daño real); por ahora F2·A es
+  feel sin daño, así que binario alcanza para probar la sensación.
 - **🟢 P-C14 — Autocuración en el feel-test.** ¿El sandbox incluye poción (30%, CD 30 s, D19) o es feel
   puro sin curas? Cambia el tuning de estamina/TTK. Decidir al llegar a **F2·A/B**.
 - **🟢 P-C15 — Evento de muerte limpio del mob.** F2·B debe emitir un evento de muerte limpio (para que

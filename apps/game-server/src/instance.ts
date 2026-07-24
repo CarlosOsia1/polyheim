@@ -339,11 +339,14 @@ export class Instance {
     if (!canChainInto(wpn, rt.state.actionKind, rt.state.actionElapsedMs)) return; // ocupado en startup/active
     let kind: number;
     if (msg.button === 1) {
-      // FUERTE (overhead) — acción independiente con CD propio; NO toca la cadena ligera.
+      // FUERTE (overhead, D159) — se dispara al SOLTAR una carga (el cliente decide ligero/fuerte por
+      // duración; el server confía el botón resuelto, como con el ligero). REINICIA la cadena (es el
+      // finalizador, Carlos S11). CD propio opcional (wpn.cooldownMs; Filosangre sin CD: el costo es la carga).
       const cd = wpn.attacks[ActionKind.HEAVY]?.cooldownMs ?? 0;
-      if (this.simTimeMs - rt.lastHeavyMs < cd) return; // en cooldown
+      if (this.simTimeMs - rt.lastHeavyMs < cd) return; // en cooldown (si el arma lo define)
       kind = ActionKind.HEAVY;
       rt.lastHeavyMs = this.simTimeMs;
+      rt.chainPos = 0; // el fuerte reinicia la cadena ligera → el próximo ligero es L1
     } else if (msg.button === 0) {
       // LIGERO — avanza la cadena (persistencia + reinicio).
       if (this.simTimeMs > rt.chainDeadlineMs) rt.chainPos = 0; // expiró → reinicia en el 1.º

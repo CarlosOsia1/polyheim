@@ -62,7 +62,9 @@ export default function SwordTrail({ partsRef }: { partsRef: MutableRefObject<Av
   useFrame(() => {
     const weapon = partsRef.current.weapon;
     let added = false;
-    if (weapon && weapon.visible) {
+    // Durante la CARGA (D159) el arma está visible pero la subida al windup es un ALZADO, no un espadazo:
+    // no se traza estela (si no, la carga dejaría un arco falso). Solo trazan los swings comprometidos.
+    if (weapon && weapon.visible && !partsRef.current.charging) {
       weapon.updateWorldMatrix(true, false); // fuerza el mundo actual (Player ya fijó la orientación este frame)
       tmpTip.set(0, BLADE_TIP_Y, 0).applyMatrix4(weapon.matrixWorld);
       tmpBase.set(0, BLADE_BASE_Y, 0).applyMatrix4(weapon.matrixWorld);
